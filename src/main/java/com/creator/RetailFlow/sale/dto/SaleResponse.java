@@ -18,6 +18,7 @@ public class SaleResponse {
     private BigDecimal cgstAmount;
     private BigDecimal sgstAmount;
     private PaymentMethod paymentMethod;
+    private String soldBy;
     private LocalDateTime createdAt;
     private List<SaleItemResponse> items;
     private boolean voided;
@@ -107,6 +108,14 @@ public class SaleResponse {
 
     public void setPaymentMethod(PaymentMethod paymentMethod) {
         this.paymentMethod = paymentMethod;
+    }
+
+    public String getSoldBy() {
+        return soldBy;
+    }
+
+    public void setSoldBy(String soldBy) {
+        this.soldBy = soldBy;
     }
 
     public LocalDateTime getCreatedAt() {

@@ -14,6 +14,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -31,8 +32,11 @@ public class SaleController {
 
     @PostMapping("/checkout")
     public ResponseEntity<SaleResponse> checkout(
-            @Valid @RequestBody CheckoutRequest request) {
-        Sale sale = saleService.checkout(request);
+            @Valid @RequestBody CheckoutRequest request,
+            Authentication authentication) {
+        // The JWT filter authenticates every request, so the principal is
+        // always the signed-in account; its name is the username.
+        Sale sale = saleService.checkout(request, authentication.getName());
         return ResponseEntity.ok(toResponse(sale));
     }
 
@@ -54,8 +58,7 @@ public class SaleController {
     }
 
     @GetMapping("/invoice/{invoiceNumber}")
-    public ResponseEntity<SaleResponse> getByInvoiceNumber(
-            @PathVariable String invoiceNumber) {
+    public ResponseEntity<SaleResponse> getByInvoiceNumber(@PathVariable String invoiceNumber) {
         Sale sale = saleService.getByInvoiceNumber(invoiceNumber);
         return ResponseEntity.ok(toResponse(sale));
     }
@@ -124,6 +127,7 @@ public class SaleController {
         response.setCgstAmount(sale.getCgstAmount());
         response.setSgstAmount(sale.getSgstAmount());
         response.setPaymentMethod(sale.getPaymentMethod());
+        response.setSoldBy(sale.getSoldBy());
         response.setCreatedAt(sale.getCreatedAt());
         response.setVoided(sale.isVoided());
 
