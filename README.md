@@ -298,6 +298,20 @@ Base path:
 
 Responsible for user authentication and JWT token generation.
 
+### Users
+
+Base path:
+
+```text
+/api/users
+```
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/users` | List every account, admins first (ADMIN only) |
+
+Accounts are created through `POST /api/auth/register`. List responses are identity-only and never include password hashes.
+
 ### Products
 
 Base path:
