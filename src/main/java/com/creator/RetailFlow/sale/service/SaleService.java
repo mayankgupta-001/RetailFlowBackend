@@ -61,7 +61,7 @@ public class SaleService {
     }
 
     @Transactional
-    public Sale checkout(CheckoutRequest request) {
+    public Sale checkout(CheckoutRequest request, String soldBy) {
 
         if (request == null || request.getItems() == null
                 || request.getItems().isEmpty()) {
@@ -285,6 +285,7 @@ public class SaleService {
         sale.setCgstAmount(taxBreakdown.cgstAmount());
         sale.setSgstAmount(taxBreakdown.sgstAmount());
         sale.setPaymentMethod(request.getPaymentMethod());
+        sale.setSoldBy(soldBy);
 
         return saleRepository.save(sale);
     }

@@ -96,7 +96,7 @@ class SaleServiceTest {
                 PaymentMethod.CASH
         );
 
-        Sale result = saleService.checkout(request);
+        Sale result = checkout(request);
 
         assertThat(result.getSubtotal())
                 .isEqualByComparingTo("200.00");
@@ -115,6 +115,36 @@ class SaleServiceTest {
 
         verify(saleRepository)
                 .save(any(Sale.class));
+    }
+
+    @Test
+    void checkoutRecordsTheCashierWhoMadeTheSale() {
+
+        Product product = product(
+                "Coffee",
+                "8900001",
+                "100.00",
+                10
+        );
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        when(saleRepository.save(any(Sale.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Sale result = saleService.checkout(
+                request(
+                        1L,
+                        1,
+                        "0.00",
+                        DiscountType.FIXED,
+                        PaymentMethod.CASH
+                ),
+                "autumn"
+        );
+
+        assertThat(result.getSoldBy()).isEqualTo("autumn");
     }
 
     @Test
@@ -141,7 +171,7 @@ class SaleServiceTest {
                 PaymentMethod.CARD
         );
 
-        Sale result = saleService.checkout(request);
+        Sale result = checkout(request);
 
         assertThat(result.getSubtotal())
                 .isEqualByComparingTo("200.00");
@@ -181,7 +211,7 @@ class SaleServiceTest {
         );
 
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
@@ -215,7 +245,7 @@ class SaleServiceTest {
                 PaymentMethod.CARD
         );
 
-        Sale result = saleService.checkout(request);
+        Sale result = checkout(request);
 
         assertThat(result.getSubtotal())
                 .isEqualByComparingTo("200.00");
@@ -249,7 +279,7 @@ class SaleServiceTest {
         );
 
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
@@ -286,7 +316,7 @@ class SaleServiceTest {
          * Maximum configured discount = ₹5,000.
          */
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
@@ -318,7 +348,7 @@ class SaleServiceTest {
         );
 
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
@@ -352,7 +382,7 @@ class SaleServiceTest {
                 PaymentMethod.CASH
         );
 
-        Sale result = saleService.checkout(request);
+        Sale result = checkout(request);
 
         assertThat(result.getSubtotal())
                 .isEqualByComparingTo("10000.00");
@@ -375,7 +405,7 @@ class SaleServiceTest {
         request.setPaymentMethod(PaymentMethod.CASH);
 
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
@@ -400,7 +430,7 @@ class SaleServiceTest {
         );
 
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining(
@@ -432,7 +462,7 @@ class SaleServiceTest {
         );
 
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining(
@@ -454,7 +484,7 @@ class SaleServiceTest {
         );
 
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
@@ -480,7 +510,7 @@ class SaleServiceTest {
         request.setPaymentMethod(PaymentMethod.CASH);
 
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
@@ -511,7 +541,7 @@ class SaleServiceTest {
         request.setPaymentMethod(PaymentMethod.CASH);
 
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
@@ -550,7 +580,7 @@ class SaleServiceTest {
                 PaymentMethod.CASH
         );
 
-        Sale result = saleService.checkout(request);
+        Sale result = checkout(request);
 
         assertThat(result.getSubtotal())
                 .isEqualByComparingTo("200.00");
@@ -685,7 +715,7 @@ class SaleServiceTest {
         );
         request.setDiscountId(5L);
 
-        Sale result = saleService.checkout(request);
+        Sale result = checkout(request);
 
         assertThat(result.getSubtotal())
                 .isEqualByComparingTo("200.00");
@@ -729,7 +759,7 @@ class SaleServiceTest {
         );
         request.setDiscountId(5L);
 
-        Sale result = saleService.checkout(request);
+        Sale result = checkout(request);
 
         assertThat(result.getDiscount())
                 .isEqualByComparingTo("40.00");
@@ -751,7 +781,7 @@ class SaleServiceTest {
         request.setDiscountId(5L);
 
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
@@ -792,7 +822,7 @@ class SaleServiceTest {
         request.setDiscountId(5L);
 
         assertThatThrownBy(
-                () -> saleService.checkout(request)
+                () -> checkout(request)
         )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
@@ -820,7 +850,7 @@ class SaleServiceTest {
         when(saleRepository.save(any(Sale.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        Sale result = saleService.checkout(request(
+        Sale result = checkout(request(
                 1L,
                 1,
                 "0.00",
@@ -863,7 +893,7 @@ class SaleServiceTest {
         when(saleRepository.save(any(Sale.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        Sale result = saleService.checkout(request(
+        Sale result = checkout(request(
                 1L,
                 2,
                 "0.00",
@@ -896,7 +926,7 @@ class SaleServiceTest {
         when(saleRepository.save(any(Sale.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        Sale result = saleService.checkout(request(
+        Sale result = checkout(request(
                 1L,
                 1,
                 "18.00",
@@ -952,7 +982,7 @@ class SaleServiceTest {
         request.setDiscountType(DiscountType.FIXED);
         request.setPaymentMethod(PaymentMethod.CASH);
 
-        Sale result = saleService.checkout(request);
+        Sale result = checkout(request);
 
         assertThat(result.getSubtotal()).isEqualByComparingTo("200.00");
         assertThat(result.getTotal()).isEqualByComparingTo("190.00");
@@ -1041,6 +1071,12 @@ class SaleServiceTest {
         discount.setEndAt(LocalDateTime.now().plusDays(1));
         discount.setActive(true);
         return discount;
+    }
+
+    // Most tests care about totals, not attribution, so they share one
+    // cashier. Attribution has its own test above.
+    private Sale checkout(CheckoutRequest request) {
+        return saleService.checkout(request, "priya");
     }
 
     private CheckoutRequest request(

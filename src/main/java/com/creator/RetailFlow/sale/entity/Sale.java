@@ -51,6 +51,15 @@ public class Sale {
     @Column(nullable = false)
     private PaymentMethod paymentMethod;
 
+    /*
+     * Username of the cashier who completed the sale, snapshotted at
+     * checkout. Nullable: sales recorded before attribution existed have
+     * no owner, and the analytics view groups them as "Unattributed"
+     * instead of inventing a name.
+     */
+    @Column(name = "sold_by", length = 100)
+    private String soldBy;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -144,6 +153,14 @@ public class Sale {
 
     public void setPaymentMethod(PaymentMethod paymentMethod) {
         this.paymentMethod = paymentMethod;
+    }
+
+    public String getSoldBy() {
+        return soldBy;
+    }
+
+    public void setSoldBy(String soldBy) {
+        this.soldBy = soldBy;
     }
 
     public LocalDateTime getCreatedAt() {
