@@ -39,6 +39,14 @@ public class SaleItem {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal price;
 
+    /*
+     * Cost snapshot for margin reporting. Null on lines recorded before
+     * cost tracking existed, which reports render as "unknown" rather
+     * than assuming the current product cost applied back then.
+     */
+    @Column(name = "cost_price", precision = 12, scale = 2)
+    private BigDecimal costPrice;
+
     @Column(nullable = false)
     private Integer quantity;
 
@@ -109,6 +117,14 @@ public class SaleItem {
 
     public void setPrice(BigDecimal price) {
         this.price = price;
+    }
+
+    public BigDecimal getCostPrice() {
+        return costPrice;
+    }
+
+    public void setCostPrice(BigDecimal costPrice) {
+        this.costPrice = costPrice;
     }
 
     public Integer getQuantity() {
