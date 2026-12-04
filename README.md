@@ -65,6 +65,7 @@ RetailFlow is divided into separate frontend and backend repositories.
 - Automatic inventory deduction
 - Multiple payment methods
 - Transactional checkout
+- Idempotent checkout via an optional `Idempotency-Key` header
 - Unique invoice generation
 - Subtotal calculation
 - Discount handling
@@ -143,6 +144,23 @@ If a critical operation fails, the transaction can roll back instead of leaving 
 During checkout, products are locked before stock is modified.
 
 Products are also processed in a consistent order to reduce the possibility of database deadlocks when multiple checkouts operate on overlapping products.
+
+### Idempotent Checkout
+
+A retried checkout must not charge the customer twice or deduct stock twice. Clients can send an `Idempotency-Key` header with a unique value per cart:
+
+```http
+POST /api/sales/checkout
+Idempotency-Key: 3f6c1d2e-8b4a-4c1f-9d7e-2a5b6c7d8e9f
+```
+
+- The first successful checkout stores the key with the sale it created.
+- Replaying the same key returns the original sale without touching inventory or creating a second invoice.
+- Reusing a key for a different cart is rejected with `400`, because the response would not match what was submitted.
+- Concurrent requests with the same key are serialized by a unique constraint; the loser returns the winner's sale.
+- The header is optional, so older clients keep working unchanged.
+
+Keys are at most 64 characters and are trimmed before use.
 
 ### Sale Voiding
 
