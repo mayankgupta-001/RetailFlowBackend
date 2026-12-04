@@ -10,9 +10,11 @@ import com.creator.RetailFlow.product.entity.Product;
 import com.creator.RetailFlow.product.repository.ProductRepository;
 import com.creator.RetailFlow.sale.dto.CheckoutItemRequest;
 import com.creator.RetailFlow.sale.dto.CheckoutRequest;
+import com.creator.RetailFlow.sale.entity.CheckoutIdempotency;
 import com.creator.RetailFlow.sale.entity.DiscountType;
 import com.creator.RetailFlow.sale.entity.Sale;
 import com.creator.RetailFlow.sale.entity.SaleItem;
+import com.creator.RetailFlow.sale.repository.CheckoutIdempotencyRepository;
 import com.creator.RetailFlow.sale.repository.SaleItemRepository;
 import com.creator.RetailFlow.sale.repository.SaleRepository;
 import com.creator.RetailFlow.tax.GstCalculator;
@@ -24,11 +26,17 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -40,6 +48,7 @@ public class SaleService {
     private final InventoryService inventoryService;
     private final DiscountService discountService;
     private final InvoiceNumberGenerator invoiceNumberGenerator;
+    private final CheckoutIdempotencyRepository checkoutIdempotencyRepository;
 
     @Value("${discount.max-amount:5000.00}")
     private BigDecimal maxDiscountAmount = new BigDecimal("5000.00");
@@ -50,7 +59,8 @@ public class SaleService {
             ProductRepository productRepository,
             InventoryService inventoryService,
             DiscountService discountService,
-            InvoiceNumberGenerator invoiceNumberGenerator
+            InvoiceNumberGenerator invoiceNumberGenerator,
+            CheckoutIdempotencyRepository checkoutIdempotencyRepository
     ) {
         this.saleRepository = saleRepository;
         this.saleItemRepository = saleItemRepository;
@@ -58,10 +68,25 @@ public class SaleService {
         this.inventoryService = inventoryService;
         this.discountService = discountService;
         this.invoiceNumberGenerator = invoiceNumberGenerator;
+        this.checkoutIdempotencyRepository = checkoutIdempotencyRepository;
     }
 
     @Transactional
     public Sale checkout(CheckoutRequest request, String soldBy) {
+        return checkout(request, soldBy, null);
+    }
+
+    /*
+     * idempotencyKey is optional: callers that do not send one keep the
+     * old behaviour. When present, a replayed key returns the sale that
+     * was already committed instead of charging the cart twice.
+     */
+    @Transactional
+    public Sale checkout(
+            CheckoutRequest request,
+            String soldBy,
+            String idempotencyKey
+    ) {
 
         if (request == null || request.getItems() == null
                 || request.getItems().isEmpty()) {
@@ -101,6 +126,22 @@ public class SaleService {
             throw new IllegalArgumentException(
                     "Use either a manual discount or a scheduled discount, not both"
             );
+        }
+
+        /*
+         * A retry of a checkout that already committed must not run the
+         * work again. Check the key before any product is locked or any
+         * stock is touched.
+         */
+        if (idempotencyKey != null) {
+            Optional<CheckoutIdempotency> previous =
+                    checkoutIdempotencyRepository.findById(
+                            idempotencyKey
+                    );
+
+            if (previous.isPresent()) {
+                return replay(previous.get(), request, soldBy);
+            }
         }
 
         // Aggregate duplicate product lines and validate quantities up
@@ -290,7 +331,121 @@ public class SaleService {
         sale.setPaymentMethod(request.getPaymentMethod());
         sale.setSoldBy(soldBy);
 
-        return saleRepository.save(sale);
+        Sale saved = saleRepository.save(sale);
+
+        if (idempotencyKey != null) {
+            /*
+             * saveAndFlush checks the unique key now, inside the same
+             * transaction as the sale and the stock movement. A
+             * concurrent request with the same key fails here, which
+             * rolls the whole checkout back instead of committing a
+             * second invoice.
+             */
+            checkoutIdempotencyRepository.saveAndFlush(
+                    new CheckoutIdempotency(
+                            idempotencyKey,
+                            requestHash(request, soldBy),
+                            saved
+                    )
+            );
+        }
+
+        return saved;
+    }
+
+    /*
+     * Used by the controller after a unique-key collision: the request
+     * that won has committed, so return its sale. Runs outside the
+     * rolled-back transaction because the controller is not transactional.
+     */
+    public Optional<Sale> findIdempotentReplay(
+            String idempotencyKey,
+            CheckoutRequest request,
+            String soldBy
+    ) {
+        return checkoutIdempotencyRepository.findById(idempotencyKey)
+                .map(record -> replay(record, request, soldBy));
+    }
+
+    private Sale replay(
+            CheckoutIdempotency record,
+            CheckoutRequest request,
+            String soldBy
+    ) {
+        if (!record.getRequestHash().equals(requestHash(request, soldBy))) {
+            throw new IllegalArgumentException(
+                    "This Idempotency-Key was already used for a different checkout"
+            );
+        }
+
+        return saleRepository.findWithItemsById(record.getSale().getId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Sale not found for the replayed checkout"
+                ));
+    }
+
+    /*
+     * Deterministic fingerprint of everything that changes what is sold:
+     * the cashier, the aggregated lines, the discount and the payment
+     * method. The same cart retried hashes identically; an edited cart
+     * does not, so it cannot silently reuse a sale.
+     */
+    private String requestHash(
+            CheckoutRequest request,
+            String soldBy
+    ) {
+        StringBuilder canonical = new StringBuilder();
+
+        canonical.append(soldBy == null ? "" : soldBy).append('|');
+
+        // Merge duplicate lines so the same cart hashes identically no
+        // matter how the client grouped the items.
+        Map<Long, Integer> aggregated = new TreeMap<>();
+
+        for (CheckoutItemRequest item : request.getItems()) {
+            aggregated.merge(
+                    item.getProductId(),
+                    item.getQuantity(),
+                    Integer::sum
+            );
+        }
+
+        aggregated.forEach((productId, quantity) -> canonical
+                .append(productId)
+                .append('x')
+                .append(quantity)
+                .append(','));
+
+        canonical.append("|discount=")
+                .append(request.getDiscount() == null
+                        ? "0"
+                        : request.getDiscount()
+                                .stripTrailingZeros()
+                                .toPlainString())
+                .append("|type=")
+                .append(request.getDiscountType())
+                .append("|discountId=")
+                .append(request.getDiscountId() == null
+                        ? ""
+                        : request.getDiscountId())
+                .append("|payment=")
+                .append(request.getPaymentMethod());
+
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+
+            return HexFormat.of().formatHex(
+                    digest.digest(
+                            canonical.toString()
+                                    .getBytes(StandardCharsets.UTF_8)
+                    )
+            );
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(
+                    "SHA-256 is not available",
+                    exception
+            );
+        }
     }
 
     private BigDecimal calculateDiscount(

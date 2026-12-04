@@ -8,15 +8,18 @@ import com.creator.RetailFlow.product.entity.Product;
 import com.creator.RetailFlow.product.repository.ProductRepository;
 import com.creator.RetailFlow.sale.dto.CheckoutItemRequest;
 import com.creator.RetailFlow.sale.dto.CheckoutRequest;
+import com.creator.RetailFlow.sale.entity.CheckoutIdempotency;
 import com.creator.RetailFlow.sale.entity.DiscountType;
 import com.creator.RetailFlow.sale.entity.PaymentMethod;
 import com.creator.RetailFlow.sale.entity.Sale;
 import com.creator.RetailFlow.sale.entity.SaleItem;
+import com.creator.RetailFlow.sale.repository.CheckoutIdempotencyRepository;
 import com.creator.RetailFlow.sale.repository.SaleItemRepository;
 import com.creator.RetailFlow.sale.repository.SaleRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -36,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -59,6 +63,9 @@ class SaleServiceTest {
 
     @Mock
     private InvoiceNumberGenerator invoiceNumberGenerator;
+
+    @Mock
+    private CheckoutIdempotencyRepository checkoutIdempotencyRepository;
 
     @InjectMocks
     private SaleService saleService;
@@ -1084,6 +1091,132 @@ class SaleServiceTest {
         assertThat(
                 result.getTaxableAmount().add(result.getTaxAmount())
         ).isEqualByComparingTo("190.00");
+    }
+
+    @Test
+    void checkoutReplaysTheSameSaleForARepeatedIdempotencyKey() {
+
+        Product product = product(
+                "Coffee",
+                "8900001",
+                "100.00",
+                10
+        );
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        when(saleRepository.save(any(Sale.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        CheckoutRequest request = request(
+                1L,
+                2,
+                "0.00",
+                DiscountType.FIXED,
+                PaymentMethod.CASH
+        );
+
+        Sale first = saleService.checkout(
+                request,
+                "priya",
+                "key-1"
+        );
+
+        ArgumentCaptor<CheckoutIdempotency> captor =
+                ArgumentCaptor.forClass(CheckoutIdempotency.class);
+
+        verify(checkoutIdempotencyRepository)
+                .saveAndFlush(captor.capture());
+
+        CheckoutIdempotency record = captor.getValue();
+
+        assertThat(record.getIdempotencyKey()).isEqualTo("key-1");
+        assertThat(record.getRequestHash()).hasSize(64);
+
+        when(checkoutIdempotencyRepository.findById("key-1"))
+                .thenReturn(Optional.of(record));
+
+        when(saleRepository.findWithItemsById(any()))
+                .thenReturn(Optional.of(first));
+
+        Sale replayed = saleService.checkout(
+                request,
+                "priya",
+                "key-1"
+        );
+
+        // The retry returns the original sale and does not charge the
+        // cart or decrement stock a second time.
+        assertThat(replayed).isSameAs(first);
+
+        verify(inventoryService, times(1))
+                .adjustStock(any(StockAdjustmentRequest.class));
+
+        verify(saleRepository, times(1))
+                .save(any(Sale.class));
+    }
+
+    @Test
+    void checkoutRejectsAnIdempotencyKeyReusedForADifferentCart() {
+
+        Product product = product(
+                "Coffee",
+                "8900001",
+                "100.00",
+                10
+        );
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        when(saleRepository.save(any(Sale.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        saleService.checkout(
+                request(
+                        1L,
+                        2,
+                        "0.00",
+                        DiscountType.FIXED,
+                        PaymentMethod.CASH
+                ),
+                "priya",
+                "key-1"
+        );
+
+        ArgumentCaptor<CheckoutIdempotency> captor =
+                ArgumentCaptor.forClass(CheckoutIdempotency.class);
+
+        verify(checkoutIdempotencyRepository)
+                .saveAndFlush(captor.capture());
+
+        when(checkoutIdempotencyRepository.findById("key-1"))
+                .thenReturn(Optional.of(captor.getValue()));
+
+        CheckoutRequest differentCart = request(
+                1L,
+                3,
+                "0.00",
+                DiscountType.FIXED,
+                PaymentMethod.CASH
+        );
+
+        assertThatThrownBy(() -> saleService.checkout(
+                differentCart,
+                "priya",
+                "key-1"
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("different checkout");
+
+        // The rejected retry must not have touched stock or written a
+        // second sale.
+        verify(inventoryService, times(1))
+                .adjustStock(any(StockAdjustmentRequest.class));
+
+        verify(saleRepository, times(1))
+                .save(any(Sale.class));
     }
 
     private Product taxedProduct(

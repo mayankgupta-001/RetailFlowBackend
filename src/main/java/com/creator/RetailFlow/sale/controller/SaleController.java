@@ -7,6 +7,7 @@ import com.creator.RetailFlow.sale.dto.SaleResponse;
 import com.creator.RetailFlow.sale.entity.Sale;
 import com.creator.RetailFlow.sale.service.SaleService;
 import jakarta.validation.Valid;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -33,11 +34,60 @@ public class SaleController {
     @PostMapping("/checkout")
     public ResponseEntity<SaleResponse> checkout(
             @Valid @RequestBody CheckoutRequest request,
+            @RequestHeader(
+                    value = "Idempotency-Key",
+                    required = false
+            ) String idempotencyKey,
             Authentication authentication) {
+
         // The JWT filter authenticates every request, so the principal is
         // always the signed-in account; its name is the username.
-        Sale sale = saleService.checkout(request, authentication.getName());
+        String soldBy = authentication.getName();
+        String key = normalizeIdempotencyKey(idempotencyKey);
+
+        Sale sale;
+
+        try {
+            sale = saleService.checkout(request, soldBy, key);
+        } catch (DataIntegrityViolationException exception) {
+            if (key == null) {
+                throw exception;
+            }
+
+            /*
+             * Another request with the same key won the race and has
+             * committed. Return its sale; if the collision came from a
+             * different constraint, rethrow the original error.
+             */
+            sale = saleService
+                    .findIdempotentReplay(key, request, soldBy)
+                    .orElseThrow(() -> exception);
+        }
+
         return ResponseEntity.ok(toResponse(sale));
+    }
+
+    private String normalizeIdempotencyKey(String raw) {
+
+        if (raw == null) {
+            return null;
+        }
+
+        String key = raw.trim();
+
+        if (key.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Idempotency-Key must not be blank"
+            );
+        }
+
+        if (key.length() > 64) {
+            throw new IllegalArgumentException(
+                    "Idempotency-Key must be at most 64 characters"
+            );
+        }
+
+        return key;
     }
 
     // Open to any logged-in user (ADMIN or CASHIER): finds past invoices by
