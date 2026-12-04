@@ -148,6 +148,66 @@ class SaleServiceTest {
     }
 
     @Test
+    void checkoutSnapshotsTheProductCostForMargin() {
+
+        Product product = product(
+                "Coffee",
+                "8900001",
+                "100.00",
+                10
+        );
+        product.setCostPrice(new BigDecimal("60.00"));
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        when(saleRepository.save(any(Sale.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Sale result = checkout(request(
+                1L,
+                2,
+                "0.00",
+                DiscountType.FIXED,
+                PaymentMethod.CASH
+        ));
+
+        assertThat(result.getItems()).hasSize(1);
+
+        // The line keeps the cost at the time of sale, so editing the
+        // product later cannot rewrite this invoice's margin.
+        assertThat(result.getItems().get(0).getCostPrice())
+                .isEqualByComparingTo("60.00");
+    }
+
+    @Test
+    void checkoutLeavesCostPriceNullWhenTheProductHasNone() {
+
+        Product product = product(
+                "Coffee",
+                "8900001",
+                "100.00",
+                10
+        );
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        when(saleRepository.save(any(Sale.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Sale result = checkout(request(
+                1L,
+                1,
+                "0.00",
+                DiscountType.FIXED,
+                PaymentMethod.CASH
+        ));
+
+        assertThat(result.getItems().get(0).getCostPrice()).isNull();
+    }
+
+    @Test
     void checkoutCalculatesPercentageDiscountCorrectly() {
 
         Product product = product(

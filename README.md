@@ -89,6 +89,8 @@ RetailFlow is divided into separate frontend and backend repositories.
 - Historical sales lookup
 - Sale subtotal, discount, and total information
 - Payment method information
+- Cost price snapshotted per sale line for stable historical margins
+- Gross profit and margin reporting (admin only)
 
 ### 🏷️ Barcode Support
 
@@ -426,6 +428,7 @@ product_id
 product_name
 barcode
 price
+cost_price
 quantity
 subtotal
 ```

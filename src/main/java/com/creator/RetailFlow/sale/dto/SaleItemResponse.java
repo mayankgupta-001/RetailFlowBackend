@@ -9,6 +9,9 @@ public class SaleItemResponse {
     private String productName;
     private String barcode;
     private BigDecimal price;
+    // Only populated on ADMIN report responses; null for cashier-facing
+    // invoice reads so cost never leaks to the shop floor.
+    private BigDecimal costPrice;
     private Integer quantity;
     private BigDecimal subtotal;
     private BigDecimal taxRate;
@@ -56,6 +59,14 @@ public class SaleItemResponse {
 
     public void setPrice(BigDecimal price) {
         this.price = price;
+    }
+
+    public BigDecimal getCostPrice() {
+        return costPrice;
+    }
+
+    public void setCostPrice(BigDecimal costPrice) {
+        this.costPrice = costPrice;
     }
 
     public Integer getQuantity() {

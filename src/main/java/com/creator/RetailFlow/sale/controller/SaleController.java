@@ -103,7 +103,7 @@ public class SaleController {
 
         Page<SaleResponse> responsePage = saleService
                 .getSalesBetween(from, to, pageable)
-                .map(this::toResponse);
+                .map(sale -> toResponse(sale, true));
 
         return PageResponse.from(responsePage);
     }
@@ -116,6 +116,15 @@ public class SaleController {
     }
 
     private SaleResponse toResponse(Sale sale) {
+        return toResponse(sale, false);
+    }
+
+    /*
+     * Cost price is deliberately opt-in. Only the ADMIN sales report asks
+     * for it; checkout, invoice lookup and invoice reprints keep it out
+     * of the payload so cashiers never see supplier cost.
+     */
+    private SaleResponse toResponse(Sale sale, boolean includeCost) {
         SaleResponse response = new SaleResponse();
         response.setId(sale.getId());
         response.setInvoiceNumber(sale.getInvoiceNumber());
@@ -144,6 +153,9 @@ public class SaleController {
                     itemResponse.setProductName(item.getProductName());
                     itemResponse.setBarcode(item.getBarcode());
                     itemResponse.setPrice(item.getPrice());
+                    itemResponse.setCostPrice(
+                            includeCost ? item.getCostPrice() : null
+                    );
                     itemResponse.setQuantity(item.getQuantity());
                     itemResponse.setSubtotal(item.getSubtotal());
                     itemResponse.setTaxRate(item.getTaxRate());

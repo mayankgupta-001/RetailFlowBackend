@@ -250,6 +250,9 @@ public class SaleService {
             saleItem.setProductName(product.getName());
             saleItem.setBarcode(product.getBarcode());
             saleItem.setPrice(product.getSellingPrice());
+            // Snapshot the cost at checkout so margin reporting reflects
+            // the price paid to the supplier at the time of the sale.
+            saleItem.setCostPrice(product.getCostPrice());
             saleItem.setQuantity(quantity);
             saleItem.setSubtotal(itemSubtotal);
 
