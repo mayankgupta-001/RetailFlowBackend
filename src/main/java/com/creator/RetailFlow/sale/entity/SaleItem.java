@@ -75,6 +75,50 @@ public class SaleItem {
     @Column(name = "sgst_amount", precision = 12, scale = 2)
     private BigDecimal sgstAmount;
 
+    /*
+     * Per-line return cache. Pending counters reserve units and money
+     * while an admin decides; approved counters drive reports and the
+     * "returned" badges on an invoice.
+     */
+    @Column(name = "returned_quantity", nullable = false)
+    private int returnedQuantity = 0;
+
+    @Column(name = "pending_return_quantity", nullable = false)
+    private int pendingReturnQuantity = 0;
+
+    @Column(name = "refunded_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedAmount = BigDecimal.ZERO;
+
+    @Column(name = "refunded_taxable_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedTaxableAmount = BigDecimal.ZERO;
+
+    @Column(name = "refunded_tax_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedTaxAmount = BigDecimal.ZERO;
+
+    @Column(name = "refunded_cgst_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedCgstAmount = BigDecimal.ZERO;
+
+    @Column(name = "refunded_sgst_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedSgstAmount = BigDecimal.ZERO;
+
+    @Column(name = "restocked_quantity", nullable = false)
+    private int restockedQuantity = 0;
+
+    @Column(name = "pending_refund_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal pendingRefundAmount = BigDecimal.ZERO;
+
+    @Column(name = "pending_taxable_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal pendingTaxableAmount = BigDecimal.ZERO;
+
+    @Column(name = "pending_tax_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal pendingTaxAmount = BigDecimal.ZERO;
+
+    @Column(name = "pending_cgst_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal pendingCgstAmount = BigDecimal.ZERO;
+
+    @Column(name = "pending_sgst_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal pendingSgstAmount = BigDecimal.ZERO;
+
     public Long getId() {
         return id;
     }
@@ -189,5 +233,109 @@ public class SaleItem {
 
     public void setSgstAmount(BigDecimal sgstAmount) {
         this.sgstAmount = sgstAmount;
+    }
+
+    public int getReturnedQuantity() {
+        return returnedQuantity;
+    }
+
+    public void setReturnedQuantity(int returnedQuantity) {
+        this.returnedQuantity = returnedQuantity;
+    }
+
+    public int getPendingReturnQuantity() {
+        return pendingReturnQuantity;
+    }
+
+    public void setPendingReturnQuantity(int pendingReturnQuantity) {
+        this.pendingReturnQuantity = pendingReturnQuantity;
+    }
+
+    public BigDecimal getRefundedAmount() {
+        return refundedAmount;
+    }
+
+    public void setRefundedAmount(BigDecimal refundedAmount) {
+        this.refundedAmount = refundedAmount;
+    }
+
+    public BigDecimal getRefundedTaxableAmount() {
+        return refundedTaxableAmount;
+    }
+
+    public void setRefundedTaxableAmount(BigDecimal refundedTaxableAmount) {
+        this.refundedTaxableAmount = refundedTaxableAmount;
+    }
+
+    public BigDecimal getRefundedTaxAmount() {
+        return refundedTaxAmount;
+    }
+
+    public void setRefundedTaxAmount(BigDecimal refundedTaxAmount) {
+        this.refundedTaxAmount = refundedTaxAmount;
+    }
+
+    public BigDecimal getRefundedCgstAmount() {
+        return refundedCgstAmount;
+    }
+
+    public void setRefundedCgstAmount(BigDecimal refundedCgstAmount) {
+        this.refundedCgstAmount = refundedCgstAmount;
+    }
+
+    public BigDecimal getRefundedSgstAmount() {
+        return refundedSgstAmount;
+    }
+
+    public void setRefundedSgstAmount(BigDecimal refundedSgstAmount) {
+        this.refundedSgstAmount = refundedSgstAmount;
+    }
+
+    public int getRestockedQuantity() {
+        return restockedQuantity;
+    }
+
+    public void setRestockedQuantity(int restockedQuantity) {
+        this.restockedQuantity = restockedQuantity;
+    }
+
+    public BigDecimal getPendingRefundAmount() {
+        return pendingRefundAmount;
+    }
+
+    public void setPendingRefundAmount(BigDecimal pendingRefundAmount) {
+        this.pendingRefundAmount = pendingRefundAmount;
+    }
+
+    public BigDecimal getPendingTaxableAmount() {
+        return pendingTaxableAmount;
+    }
+
+    public void setPendingTaxableAmount(BigDecimal pendingTaxableAmount) {
+        this.pendingTaxableAmount = pendingTaxableAmount;
+    }
+
+    public BigDecimal getPendingTaxAmount() {
+        return pendingTaxAmount;
+    }
+
+    public void setPendingTaxAmount(BigDecimal pendingTaxAmount) {
+        this.pendingTaxAmount = pendingTaxAmount;
+    }
+
+    public BigDecimal getPendingCgstAmount() {
+        return pendingCgstAmount;
+    }
+
+    public void setPendingCgstAmount(BigDecimal pendingCgstAmount) {
+        this.pendingCgstAmount = pendingCgstAmount;
+    }
+
+    public BigDecimal getPendingSgstAmount() {
+        return pendingSgstAmount;
+    }
+
+    public void setPendingSgstAmount(BigDecimal pendingSgstAmount) {
+        this.pendingSgstAmount = pendingSgstAmount;
     }
 }

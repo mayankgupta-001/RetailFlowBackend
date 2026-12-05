@@ -20,6 +20,14 @@ public class SaleItemResponse {
     private BigDecimal taxAmount;
     private BigDecimal cgstAmount;
     private BigDecimal sgstAmount;
+    private int returnedQuantity;
+    private int pendingReturnQuantity;
+    private BigDecimal refundedAmount;
+    private BigDecimal refundedTaxableAmount;
+    private BigDecimal refundedTaxAmount;
+    private BigDecimal refundedCgstAmount;
+    private BigDecimal refundedSgstAmount;
+    private int restockedQuantity;
 
     public Long getId() {
         return id;
@@ -131,5 +139,69 @@ public class SaleItemResponse {
 
     public void setSgstAmount(BigDecimal sgstAmount) {
         this.sgstAmount = sgstAmount;
+    }
+
+    public int getReturnedQuantity() {
+        return returnedQuantity;
+    }
+
+    public void setReturnedQuantity(int returnedQuantity) {
+        this.returnedQuantity = returnedQuantity;
+    }
+
+    public int getPendingReturnQuantity() {
+        return pendingReturnQuantity;
+    }
+
+    public void setPendingReturnQuantity(int pendingReturnQuantity) {
+        this.pendingReturnQuantity = pendingReturnQuantity;
+    }
+
+    public BigDecimal getRefundedAmount() {
+        return refundedAmount;
+    }
+
+    public void setRefundedAmount(BigDecimal refundedAmount) {
+        this.refundedAmount = refundedAmount;
+    }
+
+    public BigDecimal getRefundedTaxableAmount() {
+        return refundedTaxableAmount;
+    }
+
+    public void setRefundedTaxableAmount(BigDecimal refundedTaxableAmount) {
+        this.refundedTaxableAmount = refundedTaxableAmount;
+    }
+
+    public BigDecimal getRefundedTaxAmount() {
+        return refundedTaxAmount;
+    }
+
+    public void setRefundedTaxAmount(BigDecimal refundedTaxAmount) {
+        this.refundedTaxAmount = refundedTaxAmount;
+    }
+
+    public BigDecimal getRefundedCgstAmount() {
+        return refundedCgstAmount;
+    }
+
+    public void setRefundedCgstAmount(BigDecimal refundedCgstAmount) {
+        this.refundedCgstAmount = refundedCgstAmount;
+    }
+
+    public BigDecimal getRefundedSgstAmount() {
+        return refundedSgstAmount;
+    }
+
+    public void setRefundedSgstAmount(BigDecimal refundedSgstAmount) {
+        this.refundedSgstAmount = refundedSgstAmount;
+    }
+
+    public int getRestockedQuantity() {
+        return restockedQuantity;
+    }
+
+    public void setRestockedQuantity(int restockedQuantity) {
+        this.restockedQuantity = restockedQuantity;
     }
 }

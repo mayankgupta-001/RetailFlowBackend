@@ -17,6 +17,12 @@ public class SaleResponse {
     private BigDecimal taxAmount;
     private BigDecimal cgstAmount;
     private BigDecimal sgstAmount;
+    private BigDecimal returnedTotal;
+    private BigDecimal pendingReturnTotal;
+    private BigDecimal refundedTaxableAmount;
+    private BigDecimal refundedTaxAmount;
+    private BigDecimal refundedCgstAmount;
+    private BigDecimal refundedSgstAmount;
     private PaymentMethod paymentMethod;
     private String soldBy;
     private LocalDateTime createdAt;
@@ -100,6 +106,54 @@ public class SaleResponse {
 
     public void setSgstAmount(BigDecimal sgstAmount) {
         this.sgstAmount = sgstAmount;
+    }
+
+    public BigDecimal getReturnedTotal() {
+        return returnedTotal;
+    }
+
+    public void setReturnedTotal(BigDecimal returnedTotal) {
+        this.returnedTotal = returnedTotal;
+    }
+
+    public BigDecimal getPendingReturnTotal() {
+        return pendingReturnTotal;
+    }
+
+    public void setPendingReturnTotal(BigDecimal pendingReturnTotal) {
+        this.pendingReturnTotal = pendingReturnTotal;
+    }
+
+    public BigDecimal getRefundedTaxableAmount() {
+        return refundedTaxableAmount;
+    }
+
+    public void setRefundedTaxableAmount(BigDecimal refundedTaxableAmount) {
+        this.refundedTaxableAmount = refundedTaxableAmount;
+    }
+
+    public BigDecimal getRefundedTaxAmount() {
+        return refundedTaxAmount;
+    }
+
+    public void setRefundedTaxAmount(BigDecimal refundedTaxAmount) {
+        this.refundedTaxAmount = refundedTaxAmount;
+    }
+
+    public BigDecimal getRefundedCgstAmount() {
+        return refundedCgstAmount;
+    }
+
+    public void setRefundedCgstAmount(BigDecimal refundedCgstAmount) {
+        this.refundedCgstAmount = refundedCgstAmount;
+    }
+
+    public BigDecimal getRefundedSgstAmount() {
+        return refundedSgstAmount;
+    }
+
+    public void setRefundedSgstAmount(BigDecimal refundedSgstAmount) {
+        this.refundedSgstAmount = refundedSgstAmount;
     }
 
     public PaymentMethod getPaymentMethod() {

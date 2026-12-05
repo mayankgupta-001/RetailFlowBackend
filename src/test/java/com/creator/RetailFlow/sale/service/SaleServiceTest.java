@@ -16,6 +16,7 @@ import com.creator.RetailFlow.sale.entity.SaleItem;
 import com.creator.RetailFlow.sale.repository.CheckoutIdempotencyRepository;
 import com.creator.RetailFlow.sale.repository.SaleItemRepository;
 import com.creator.RetailFlow.sale.repository.SaleRepository;
+import com.creator.RetailFlow.sale.repository.SaleReturnRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -66,6 +67,9 @@ class SaleServiceTest {
 
     @Mock
     private CheckoutIdempotencyRepository checkoutIdempotencyRepository;
+
+    @Mock
+    private SaleReturnRepository saleReturnRepository;
 
     @InjectMocks
     private SaleService saleService;

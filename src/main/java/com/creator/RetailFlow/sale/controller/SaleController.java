@@ -185,6 +185,12 @@ public class SaleController {
         response.setTaxAmount(sale.getTaxAmount());
         response.setCgstAmount(sale.getCgstAmount());
         response.setSgstAmount(sale.getSgstAmount());
+        response.setReturnedTotal(sale.getReturnedTotal());
+        response.setPendingReturnTotal(sale.getPendingReturnTotal());
+        response.setRefundedTaxableAmount(sale.getRefundedTaxableAmount());
+        response.setRefundedTaxAmount(sale.getRefundedTaxAmount());
+        response.setRefundedCgstAmount(sale.getRefundedCgstAmount());
+        response.setRefundedSgstAmount(sale.getRefundedSgstAmount());
         response.setPaymentMethod(sale.getPaymentMethod());
         response.setSoldBy(sale.getSoldBy());
         response.setCreatedAt(sale.getCreatedAt());
@@ -214,6 +220,30 @@ public class SaleController {
                     itemResponse.setTaxAmount(item.getTaxAmount());
                     itemResponse.setCgstAmount(item.getCgstAmount());
                     itemResponse.setSgstAmount(item.getSgstAmount());
+                    itemResponse.setReturnedQuantity(
+                            item.getReturnedQuantity()
+                    );
+                    itemResponse.setPendingReturnQuantity(
+                            item.getPendingReturnQuantity()
+                    );
+                    itemResponse.setRefundedAmount(
+                            item.getRefundedAmount()
+                    );
+                    itemResponse.setRefundedTaxableAmount(
+                            item.getRefundedTaxableAmount()
+                    );
+                    itemResponse.setRefundedTaxAmount(
+                            item.getRefundedTaxAmount()
+                    );
+                    itemResponse.setRefundedCgstAmount(
+                            item.getRefundedCgstAmount()
+                    );
+                    itemResponse.setRefundedSgstAmount(
+                            item.getRefundedSgstAmount()
+                    );
+                    itemResponse.setRestockedQuantity(
+                            item.getRestockedQuantity()
+                    );
                     return itemResponse;
                 })
                 .toList();

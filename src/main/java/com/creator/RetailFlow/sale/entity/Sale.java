@@ -47,6 +47,30 @@ public class Sale {
     @Column(name = "sgst_amount", precision = 12, scale = 2)
     private BigDecimal sgstAmount;
 
+    /*
+     * Cached return totals. Approved returns move money out of the sale;
+     * pending requests reserve it without changing revenue yet. Keeping
+     * the totals on the sale lets invoice reads and reports avoid a join
+     * to the return tables.
+     */
+    @Column(name = "returned_total", nullable = false, precision = 12, scale = 2)
+    private BigDecimal returnedTotal = BigDecimal.ZERO;
+
+    @Column(name = "pending_return_total", nullable = false, precision = 12, scale = 2)
+    private BigDecimal pendingReturnTotal = BigDecimal.ZERO;
+
+    @Column(name = "refunded_taxable_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedTaxableAmount = BigDecimal.ZERO;
+
+    @Column(name = "refunded_tax_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedTaxAmount = BigDecimal.ZERO;
+
+    @Column(name = "refunded_cgst_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedCgstAmount = BigDecimal.ZERO;
+
+    @Column(name = "refunded_sgst_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedSgstAmount = BigDecimal.ZERO;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PaymentMethod paymentMethod;
@@ -185,5 +209,53 @@ public class Sale {
 
     public void setVoided(boolean voided) {
         this.voided = voided;
+    }
+
+    public BigDecimal getReturnedTotal() {
+        return returnedTotal;
+    }
+
+    public void setReturnedTotal(BigDecimal returnedTotal) {
+        this.returnedTotal = returnedTotal;
+    }
+
+    public BigDecimal getPendingReturnTotal() {
+        return pendingReturnTotal;
+    }
+
+    public void setPendingReturnTotal(BigDecimal pendingReturnTotal) {
+        this.pendingReturnTotal = pendingReturnTotal;
+    }
+
+    public BigDecimal getRefundedTaxableAmount() {
+        return refundedTaxableAmount;
+    }
+
+    public void setRefundedTaxableAmount(BigDecimal refundedTaxableAmount) {
+        this.refundedTaxableAmount = refundedTaxableAmount;
+    }
+
+    public BigDecimal getRefundedTaxAmount() {
+        return refundedTaxAmount;
+    }
+
+    public void setRefundedTaxAmount(BigDecimal refundedTaxAmount) {
+        this.refundedTaxAmount = refundedTaxAmount;
+    }
+
+    public BigDecimal getRefundedCgstAmount() {
+        return refundedCgstAmount;
+    }
+
+    public void setRefundedCgstAmount(BigDecimal refundedCgstAmount) {
+        this.refundedCgstAmount = refundedCgstAmount;
+    }
+
+    public BigDecimal getRefundedSgstAmount() {
+        return refundedSgstAmount;
+    }
+
+    public void setRefundedSgstAmount(BigDecimal refundedSgstAmount) {
+        this.refundedSgstAmount = refundedSgstAmount;
     }
 }
