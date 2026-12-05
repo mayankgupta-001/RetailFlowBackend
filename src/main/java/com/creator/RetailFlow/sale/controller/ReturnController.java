@@ -1,6 +1,7 @@
 package com.creator.RetailFlow.sale.controller;
 
 import com.creator.RetailFlow.sale.dto.CreateReturnRequest;
+import com.creator.RetailFlow.sale.dto.PageResponse;
 import com.creator.RetailFlow.sale.dto.RejectReturnRequest;
 import com.creator.RetailFlow.sale.dto.ReturnItemResponse;
 import com.creator.RetailFlow.sale.dto.ReturnResponse;
@@ -9,6 +10,11 @@ import com.creator.RetailFlow.sale.entity.SaleReturnItem;
 import com.creator.RetailFlow.sale.entity.SaleReturnStatus;
 import com.creator.RetailFlow.sale.service.ReturnService;
 import jakarta.validation.Valid;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -16,6 +22,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,15 +48,46 @@ public class ReturnController {
     public ResponseEntity<ReturnResponse> create(
             @PathVariable Long saleId,
             @Valid @RequestBody CreateReturnRequest request,
+            @RequestHeader(
+                    value = "Idempotency-Key",
+                    required = false
+            ) String idempotencyKey,
             Authentication authentication
     ) {
 
-        SaleReturn saleReturn = returnService.createReturn(
-                saleId,
-                request,
-                authentication.getName(),
-                isAdmin(authentication)
-        );
+        String createdBy = authentication.getName();
+        boolean approveImmediately = isAdmin(authentication);
+        String key = normalizeIdempotencyKey(idempotencyKey);
+
+        SaleReturn saleReturn;
+
+        try {
+            saleReturn = returnService.createReturn(
+                    saleId,
+                    request,
+                    createdBy,
+                    approveImmediately,
+                    key
+            );
+        } catch (DataIntegrityViolationException exception) {
+            if (key == null) {
+                throw exception;
+            }
+
+            /*
+             * Another request with the same key won the race and has
+             * committed. Return its return; if the collision came from a
+             * different constraint, rethrow the original error.
+             */
+            saleReturn = returnService
+                    .findIdempotentReplay(
+                            key,
+                            request,
+                            createdBy,
+                            approveImmediately
+                    )
+                    .orElseThrow(() -> exception);
+        }
 
         return ResponseEntity.ok(toResponse(saleReturn));
     }
@@ -63,19 +101,46 @@ public class ReturnController {
                 .toList();
     }
 
-    // Admin approval queue. Without a status, every return is listed
-    // newest first; the UI passes status=PENDING for the queue.
+    /*
+     * Admin approval queue / history. Without a status, every return is
+     * listed newest first; the UI passes status=PENDING for the queue.
+     * Paginated so the payload stays bounded no matter how many returns
+     * the shop has recorded.
+     */
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/returns")
-    public List<ReturnResponse> getReturns(
+    public PageResponse<ReturnResponse> getReturns(
             @RequestParam(value = "status", required = false)
-            SaleReturnStatus status
+            SaleReturnStatus status,
+            @RequestParam(value = "query", defaultValue = "")
+            String query,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size
     ) {
 
-        return returnService.getReturns(status)
-                .stream()
-                .map(this::toResponse)
-                .toList();
+        if (page < 0) {
+            throw new IllegalArgumentException(
+                    "'page' must not be negative"
+            );
+        }
+
+        if (size < 1 || size > 100) {
+            throw new IllegalArgumentException(
+                    "'size' must be between 1 and 100"
+            );
+        }
+
+        Pageable pageable = PageRequest.of(
+                page,
+                size,
+                Sort.by(Sort.Direction.DESC, "createdAt")
+        );
+
+        Page<ReturnResponse> responsePage = returnService
+                .getReturns(status, query, pageable)
+                .map(this::toResponse);
+
+        return PageResponse.from(responsePage);
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -116,6 +181,29 @@ public class ReturnController {
         );
 
         return ResponseEntity.ok(toResponse(saleReturn));
+    }
+
+    private String normalizeIdempotencyKey(String raw) {
+
+        if (raw == null) {
+            return null;
+        }
+
+        String key = raw.trim();
+
+        if (key.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Idempotency-Key must not be blank"
+            );
+        }
+
+        if (key.length() > 64) {
+            throw new IllegalArgumentException(
+                    "Idempotency-Key must be at most 64 characters"
+            );
+        }
+
+        return key;
     }
 
     private boolean isAdmin(Authentication authentication) {

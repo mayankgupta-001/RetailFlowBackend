@@ -96,6 +96,40 @@ public class InventoryService {
         inventoryLogRepository.save(inventoryLog);
     }
 
+    /*
+     * Damaged returns are refunded but deliberately not put back on the
+     * shelf. The stock level does not change, so this must not go through
+     * adjustStock: ADJUSTMENT treats the quantity as the new stock level.
+     * previousStock == newStock keeps the log explainable without moving
+     * inventory.
+     */
+    @Transactional
+    public void logDamagedReturn(
+            Long productId,
+            int quantity,
+            String reason
+    ) {
+
+        Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Product not found with id: " + productId
+                ));
+
+        int stock = product.getStock();
+
+        InventoryLog inventoryLog = new InventoryLog();
+
+        inventoryLog.setProduct(product);
+        inventoryLog.setType(InventoryTransactionType.DAMAGE);
+        inventoryLog.setQuantity(quantity);
+        inventoryLog.setPreviousStock(stock);
+        inventoryLog.setNewStock(stock);
+        inventoryLog.setReason(reason);
+        inventoryLog.setCreatedAt(LocalDateTime.now());
+
+        inventoryLogRepository.save(inventoryLog);
+    }
+
     public List<InventoryLogResponse> getProductInventoryHistory(
             Long productId
     ) {

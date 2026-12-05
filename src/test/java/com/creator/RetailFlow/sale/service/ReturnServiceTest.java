@@ -6,6 +6,7 @@ import com.creator.RetailFlow.inventory.service.InventoryService;
 import com.creator.RetailFlow.product.entity.Product;
 import com.creator.RetailFlow.sale.dto.CreateReturnItemRequest;
 import com.creator.RetailFlow.sale.dto.CreateReturnRequest;
+import com.creator.RetailFlow.sale.entity.PaymentMethod;
 import com.creator.RetailFlow.sale.entity.RefundMethod;
 import com.creator.RetailFlow.sale.entity.Sale;
 import com.creator.RetailFlow.sale.entity.SaleItem;
@@ -21,6 +22,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -281,6 +285,11 @@ class ReturnServiceTest {
 
         verify(inventoryService, never())
                 .adjustStock(any(StockAdjustmentRequest.class));
+        verify(inventoryService).logDamagedReturn(
+                100L,
+                2,
+                "Damaged return RR-INV-26-27-0001-1"
+        );
     }
 
     @Test
@@ -471,6 +480,168 @@ class ReturnServiceTest {
                 .hasMessage("Only pending returns can be approved");
 
         verify(saleRepository, never()).findByIdForUpdate(any());
+    }
+
+    @Test
+    void createReturnStoresTheIdempotencyKeyAndRequestHash() {
+
+        Sale sale = sale(1L, "INV-26-27-0001");
+        SaleItem item = saleItem(sale, 10L, 5, "500.00", "90.00");
+
+        when(saleRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(sale));
+        when(saleItemRepository.findByIdAndSaleId(10L, 1L))
+                .thenReturn(Optional.of(item));
+        when(saleReturnRepository.save(any(SaleReturn.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        CreateReturnRequest request = request(10L, 2);
+
+        SaleReturn result = returnService.createReturn(
+                1L,
+                request,
+                "priya",
+                false,
+                "key-1"
+        );
+
+        assertThat(result.getIdempotencyKey()).isEqualTo("key-1");
+        assertThat(result.getRequestHash()).isEqualTo(
+                returnService.requestHash(request, "priya", false)
+        );
+    }
+
+    @Test
+    void createReturnReplaysTheSameReturnForARepeatedKey() {
+
+        Sale sale = sale(1L, "INV-26-27-0001");
+        SaleItem item = saleItem(sale, 10L, 5, "500.00", "90.00");
+
+        CreateReturnRequest request = request(10L, 2);
+
+        SaleReturn existing = pendingReturn(
+                sale,
+                item,
+                2,
+                "236.00",
+                "200.00",
+                "36.00",
+                true
+        );
+        existing.setIdempotencyKey("key-1");
+        existing.setRequestHash(
+                returnService.requestHash(request, "priya", false)
+        );
+
+        when(saleReturnRepository.findByIdempotencyKey("key-1"))
+                .thenReturn(Optional.of(existing));
+
+        SaleReturn result = returnService.createReturn(
+                1L,
+                request,
+                "priya",
+                false,
+                "key-1"
+        );
+
+        assertThat(result).isSameAs(existing);
+
+        // A replay must not lock the sale or reserve the units again.
+        verify(saleRepository, never()).findByIdForUpdate(any());
+        verify(saleReturnRepository, never()).save(any());
+    }
+
+    @Test
+    void createReturnRejectsAKeyReusedForADifferentRequest() {
+
+        Sale sale = sale(1L, "INV-26-27-0001");
+        SaleItem item = saleItem(sale, 10L, 5, "500.00", "90.00");
+
+        SaleReturn existing = pendingReturn(
+                sale,
+                item,
+                2,
+                "236.00",
+                "200.00",
+                "36.00",
+                true
+        );
+        existing.setIdempotencyKey("key-1");
+        existing.setRequestHash(
+                returnService.requestHash(
+                        request(10L, 2),
+                        "priya",
+                        false
+                )
+        );
+
+        when(saleReturnRepository.findByIdempotencyKey("key-1"))
+                .thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> returnService.createReturn(
+                1L,
+                request(10L, 3),
+                "priya",
+                false,
+                "key-1"
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("different return");
+
+        verify(saleRepository, never()).findByIdForUpdate(any());
+    }
+
+    @Test
+    void originalRefundMethodResolvesToTheSalePaymentMethod() {
+
+        Sale sale = sale(1L, "INV-26-27-0001");
+        sale.setPaymentMethod(PaymentMethod.CARD);
+
+        SaleItem item = saleItem(sale, 10L, 5, "500.00", "90.00");
+
+        when(saleRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(sale));
+        when(saleItemRepository.findByIdAndSaleId(10L, 1L))
+                .thenReturn(Optional.of(item));
+        when(saleReturnRepository.save(any(SaleReturn.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        CreateReturnRequest request = request(10L, 2);
+        request.setRefundMethod(RefundMethod.ORIGINAL);
+
+        SaleReturn result = returnService.createReturn(
+                1L,
+                request,
+                "priya",
+                false
+        );
+
+        assertThat(result.getRefundMethod()).isEqualTo(RefundMethod.CARD);
+    }
+
+    @Test
+    void getReturnsNormalisesTheSearchQuery() {
+
+        Pageable pageable = PageRequest.of(0, 20);
+
+        when(saleReturnRepository.search(
+                SaleReturnStatus.PENDING,
+                "INV-26",
+                pageable
+        )).thenReturn(Page.<SaleReturn>empty());
+
+        Page<SaleReturn> result = returnService.getReturns(
+                SaleReturnStatus.PENDING,
+                "  INV-26  ",
+                pageable
+        );
+
+        assertThat(result).isEmpty();
+        verify(saleReturnRepository).search(
+                SaleReturnStatus.PENDING,
+                "INV-26",
+                pageable
+        );
     }
 
     private void reserve(
