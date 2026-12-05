@@ -92,6 +92,17 @@ public class SaleReturn {
     @Column(name = "rejection_reason", length = 255)
     private String rejectionReason;
 
+    /*
+     * Client-supplied idempotency key and the SHA-256 of the request it
+     * was first used for. A retry with the same key and payload returns
+     * this row instead of reserving the units twice.
+     */
+    @Column(name = "idempotency_key", length = 64)
+    private String idempotencyKey;
+
+    @Column(name = "request_hash", length = 64)
+    private String requestHash;
+
     @OneToMany(
             mappedBy = "saleReturn",
             cascade = CascadeType.ALL,
@@ -247,6 +258,22 @@ public class SaleReturn {
 
     public void setRejectionReason(String rejectionReason) {
         this.rejectionReason = rejectionReason;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
+    }
+
+    public String getRequestHash() {
+        return requestHash;
+    }
+
+    public void setRequestHash(String requestHash) {
+        this.requestHash = requestHash;
     }
 
     public List<SaleReturnItem> getItems() {

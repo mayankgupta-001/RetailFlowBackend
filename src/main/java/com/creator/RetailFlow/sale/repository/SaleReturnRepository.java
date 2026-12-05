@@ -3,6 +3,8 @@ package com.creator.RetailFlow.sale.repository;
 import com.creator.RetailFlow.sale.entity.SaleReturn;
 import com.creator.RetailFlow.sale.entity.SaleReturnStatus;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -54,6 +56,36 @@ public interface SaleReturnRepository
             "sale"
     })
     Optional<SaleReturn> findWithItemsById(Long id);
+
+    @EntityGraph(attributePaths = {
+            "items",
+            "items.saleItem",
+            "items.saleItem.product",
+            "sale"
+    })
+    Optional<SaleReturn> findByIdempotencyKey(String idempotencyKey);
+
+    /*
+     * Admin queue / history search. The page is fetched without an entity
+     * graph so the database can paginate; ReturnService initialises the
+     * associations of the returned page before the transaction closes.
+     */
+    @Query("""
+            select r from SaleReturn r
+            where (:status is null or r.status = :status)
+              and (:query is null or :query = ''
+                   or lower(r.returnNumber)
+                       like lower(concat('%', :query, '%'))
+                   or lower(r.sale.invoiceNumber)
+                       like lower(concat('%', :query, '%'))
+                   or lower(r.createdBy)
+                       like lower(concat('%', :query, '%')))
+            """)
+    Page<SaleReturn> search(
+            @Param("status") SaleReturnStatus status,
+            @Param("query") String query,
+            Pageable pageable
+    );
 
     /*
      * Approve / reject lock the return first, then the sale. Create locks

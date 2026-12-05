@@ -6,6 +6,8 @@ import com.creator.RetailFlow.inventory.entity.InventoryTransactionType;
 import com.creator.RetailFlow.inventory.service.InventoryService;
 import com.creator.RetailFlow.sale.dto.CreateReturnItemRequest;
 import com.creator.RetailFlow.sale.dto.CreateReturnRequest;
+import com.creator.RetailFlow.sale.entity.PaymentMethod;
+import com.creator.RetailFlow.sale.entity.RefundMethod;
 import com.creator.RetailFlow.sale.entity.Sale;
 import com.creator.RetailFlow.sale.entity.SaleItem;
 import com.creator.RetailFlow.sale.entity.SaleReturn;
@@ -15,14 +17,21 @@ import com.creator.RetailFlow.sale.repository.SaleItemRepository;
 import com.creator.RetailFlow.sale.repository.SaleRepository;
 import com.creator.RetailFlow.sale.repository.SaleReturnRepository;
 import jakarta.transaction.Transactional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 
 /*
@@ -60,8 +69,46 @@ public class ReturnService {
             String createdBy,
             boolean approveImmediately
     ) {
+        return createReturn(
+                saleId,
+                request,
+                createdBy,
+                approveImmediately,
+                null
+        );
+    }
+
+    /*
+     * idempotencyKey is optional: callers that do not send one keep the
+     * old behaviour. When present, a replay returns the return that was
+     * already committed instead of reserving the units and money twice.
+     */
+    @Transactional
+    public SaleReturn createReturn(
+            Long saleId,
+            CreateReturnRequest request,
+            String createdBy,
+            boolean approveImmediately,
+            String idempotencyKey
+    ) {
 
         validateRequest(request);
+
+        if (idempotencyKey != null) {
+            Optional<SaleReturn> previous =
+                    saleReturnRepository.findByIdempotencyKey(
+                            idempotencyKey
+                    );
+
+            if (previous.isPresent()) {
+                return replay(
+                        previous.get(),
+                        request,
+                        createdBy,
+                        approveImmediately
+                );
+            }
+        }
 
         Sale sale = lockSale(saleId);
 
@@ -104,13 +151,25 @@ public class ReturnService {
         saleReturn.setSale(sale);
         saleReturn.setStatus(SaleReturnStatus.PENDING);
         saleReturn.setReason(trimToNull(request.getReason()));
-        saleReturn.setRefundMethod(request.getRefundMethod());
+        saleReturn.setRefundMethod(
+                resolveRefundMethod(request.getRefundMethod(), sale)
+        );
         saleReturn.setRestocked(
                 request.getRestocked() == null || request.getRestocked()
         );
         saleReturn.setCreatedBy(createdBy);
         saleReturn.setCreatedAt(LocalDateTime.now());
         saleReturn.setReturnNumber(returnNumberFor(sale));
+        saleReturn.setIdempotencyKey(idempotencyKey);
+        saleReturn.setRequestHash(
+                idempotencyKey == null
+                        ? null
+                        : requestHash(
+                                request,
+                                createdBy,
+                                approveImmediately
+                        )
+        );
 
         BigDecimal refundTotal = BigDecimal.ZERO;
         BigDecimal taxableTotal = BigDecimal.ZERO;
@@ -203,6 +262,15 @@ public class ReturnService {
 
         if (approveImmediately) {
             applyApproval(saved, sale, createdBy);
+        }
+
+        /*
+         * Flush inside this transaction so a concurrent request that
+         * already committed the same key fails here and rolls the whole
+         * reservation back, instead of creating a second return.
+         */
+        if (idempotencyKey != null) {
+            saleReturnRepository.flush();
         }
 
         initializeForResponse(saved);
@@ -326,16 +394,68 @@ public class ReturnService {
     }
 
     @Transactional
-    public List<SaleReturn> getReturns(
-            SaleReturnStatus status
+    public Page<SaleReturn> getReturns(
+            SaleReturnStatus status,
+            String query,
+            Pageable pageable
     ) {
 
-        if (status == null) {
-            return saleReturnRepository.findAllByOrderByCreatedAtDesc();
+        Page<SaleReturn> page = saleReturnRepository.search(
+                status,
+                normalizeQuery(query),
+                pageable
+        );
+
+        // The controller maps the page after this transaction closes.
+        page.getContent().forEach(this::initializeForResponse);
+
+        return page;
+    }
+
+    /*
+     * Used by the controller after a unique-key collision: the request
+     * that won has committed, so return its return. Runs outside the
+     * rolled-back transaction because the controller is not transactional.
+     */
+    public Optional<SaleReturn> findIdempotentReplay(
+            String idempotencyKey,
+            CreateReturnRequest request,
+            String createdBy,
+            boolean approveImmediately
+    ) {
+        return saleReturnRepository.findByIdempotencyKey(idempotencyKey)
+                .map(previous -> replay(
+                        previous,
+                        request,
+                        createdBy,
+                        approveImmediately
+                ));
+    }
+
+    private SaleReturn replay(
+            SaleReturn previous,
+            CreateReturnRequest request,
+            String createdBy,
+            boolean approveImmediately
+    ) {
+
+        String expectedHash = requestHash(
+                request,
+                createdBy,
+                approveImmediately
+        );
+
+        if (previous.getRequestHash() == null
+                || !previous.getRequestHash().equals(expectedHash)) {
+
+            throw new IllegalArgumentException(
+                    "This Idempotency-Key was already used for a different return"
+            );
         }
 
-        return saleReturnRepository
-                .findByStatusOrderByCreatedAtAsc(status);
+        initializeForResponse(previous);
+
+        return previous;
     }
 
     @Transactional
@@ -354,6 +474,7 @@ public class ReturnService {
     ) {
 
         Map<Long, Integer> restockByProductId = new TreeMap<>();
+        Map<Long, Integer> damagedByProductId = new TreeMap<>();
 
         BigDecimal refundTotal = BigDecimal.ZERO;
         BigDecimal taxableTotal = BigDecimal.ZERO;
@@ -427,6 +548,16 @@ public class ReturnService {
                         quantity,
                         Integer::sum
                 );
+            } else {
+                /*
+                 * The units are refunded but stay out of stock. Log them
+                 * so the missing inventory is explainable later.
+                 */
+                damagedByProductId.merge(
+                        item.getProduct().getId(),
+                        quantity,
+                        Integer::sum
+                );
             }
 
             refundTotal = refundTotal.add(line.getRefundAmount());
@@ -475,6 +606,17 @@ public class ReturnService {
             );
 
             inventoryService.adjustStock(adjustment);
+        }
+
+        // Damaged units never move stock; the log is the audit trail.
+        for (Map.Entry<Long, Integer> entry
+                : damagedByProductId.entrySet()) {
+
+            inventoryService.logDamagedReturn(
+                    entry.getKey(),
+                    entry.getValue(),
+                    "Damaged return " + saleReturn.getReturnNumber()
+            );
         }
 
         // Count approved returns BEFORE flipping this one to APPROVED so
@@ -652,6 +794,107 @@ public class ReturnService {
 
         return "RR-" + sale.getInvoiceNumber() + "-"
                 + (existing + 1);
+    }
+
+    /*
+     * ORIGINAL means "reverse the sale's original payment method". The
+     * sale only stores CASH / UPI / CARD, so resolve it now rather than
+     * leaving an ambiguous method on the audit row.
+     */
+    private RefundMethod resolveRefundMethod(
+            RefundMethod requested,
+            Sale sale
+    ) {
+
+        if (requested != RefundMethod.ORIGINAL) {
+            return requested;
+        }
+
+        PaymentMethod paymentMethod = sale.getPaymentMethod();
+
+        if (paymentMethod == null) {
+            throw new IllegalArgumentException(
+                    "The original payment method is not available for this sale"
+            );
+        }
+
+        return RefundMethod.valueOf(paymentMethod.name());
+    }
+
+    private String normalizeQuery(String query) {
+
+        if (query == null) {
+            return "";
+        }
+
+        String trimmed = query.trim();
+
+        return trimmed.isEmpty() ? "" : trimmed;
+    }
+
+    /*
+     * Deterministic fingerprint of everything that changes the return:
+     * the creator, the aggregated lines, the reason, the refund method,
+     * the restock choice and whether it auto-approves. The same request
+     * retried hashes identically; an edited one does not, so it cannot
+     * silently reuse a previous return.
+     */
+    String requestHash(
+            CreateReturnRequest request,
+            String createdBy,
+            boolean approveImmediately
+    ) {
+
+        StringBuilder canonical = new StringBuilder();
+
+        canonical.append(createdBy == null ? "" : createdBy)
+                .append('|');
+
+        // Merge duplicate lines so the same request hashes identically
+        // no matter how the client grouped the items.
+        Map<Long, Integer> aggregated = new TreeMap<>();
+
+        for (CreateReturnItemRequest item : request.getItems()) {
+            aggregated.merge(
+                    item.getSaleItemId(),
+                    item.getQuantity(),
+                    Integer::sum
+            );
+        }
+
+        aggregated.forEach((saleItemId, quantity) -> canonical
+                .append(saleItemId)
+                .append('x')
+                .append(quantity)
+                .append(','));
+
+        canonical.append("|reason=")
+                .append(request.getReason() == null
+                        ? ""
+                        : request.getReason().trim())
+                .append("|refund=")
+                .append(request.getRefundMethod())
+                .append("|restocked=")
+                .append(request.getRestocked() == null
+                        || request.getRestocked())
+                .append("|auto=")
+                .append(approveImmediately);
+
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+
+            return HexFormat.of().formatHex(
+                    digest.digest(
+                            canonical.toString()
+                                    .getBytes(StandardCharsets.UTF_8)
+                    )
+            );
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(
+                    "SHA-256 is not available",
+                    exception
+            );
+        }
     }
 
     private Sale lockSale(Long saleId) {
