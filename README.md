@@ -83,6 +83,19 @@ RetailFlow is divided into separate frontend and backend repositories.
 - Prevention of duplicate sale voids
 - Automatic inventory restoration after voiding
 
+### 🔁 Returns & Refunds
+
+- Line-level returns against an issued invoice
+- Cashier requests wait for admin approval; admin requests are approved immediately
+- Pending requests reserve quantity and refund value so the same unit cannot be promised twice
+- Exact refund of the post-discount, tax-inclusive value, including the last paisa on a line
+- GST split (taxable, CGST, SGST) refunded proportionally and clamped
+- Restock by default, with a per-return "damaged / do not restock" option
+- Credit notes numbered `CN-<invoice>-<n>` on approval
+- Over-return prevention across approved and pending requests
+- Voiding is refused while a sale has a pending or approved return
+- Return totals exposed on invoices for net revenue, tax and margin reporting
+
 ### 📈 Sales Reports
 
 - Sales reports by date range
@@ -177,6 +190,49 @@ Mark Sale as Voided
 ```
 
 This keeps inventory records consistent with the sale history.
+
+A sale with a pending or approved return cannot be voided: the approved
+return already restocked its units, and voiding would add them a second
+time. Reject the pending request first.
+
+### Returns & Refunds
+
+Returns use an approval workflow because money and stock must not move on
+a cashier's word alone.
+
+```text
+Cashier selects invoice lines
+          ↓
+Create PENDING return
+(reserve quantity + refund value)
+          ↓
+Admin reviews
+     ↙          ↘
+Approve        Reject
+  ↓              ↓
+Restock?      Release reservation
+  ↓              ↓
+Credit note   No stock or money change
+  ↓
+Money and stock move
+```
+
+- **Admin-created returns** skip the queue and are approved in the same
+  request, because the admin is the approver.
+- **Pending reservations** are stored per line (`pending_return_quantity`,
+  `pending_refund_amount`, tax split). A second cashier cannot reserve the
+  same unit, and a pending request cannot be approved twice.
+- **Refund calculation** uses the line's post-discount net
+  (`taxable_amount + tax_amount`, or the discounted subtotal for pre-GST
+  sales). The last return of a line refunds the exact remaining amount, so
+  rounding never leaves a paisa behind or over-refunds.
+- **Restocking** is on by default. Turning it off refunds the customer but
+  leaves the units out of stock, which is what damaged goods need.
+- **Lock order** is return row → sale row on approve/reject, and sale row
+  only on create. Restock product locks are applied in sorted product-id
+  order, matching checkout, to avoid deadlocks.
+- **Cached counters** on `sales` and `sale_items` let invoice reads and
+  reports stay net of refunds without joining the return tables.
 
 ---
 
@@ -379,6 +435,35 @@ The sales module provides:
 - Sale retrieval
 - Sales reports
 - Sale voiding
+- Line-level returns and refunds
+
+### Returns
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `POST` | `/api/sales/{saleId}/returns` | Any signed-in user | Create a return; cashier creates `PENDING`, admin auto-approves |
+| `GET` | `/api/sales/{saleId}/returns` | Any signed-in user | List returns for one invoice |
+| `GET` | `/api/returns?status=PENDING` | Admin | Approval queue (omit `status` for all returns) |
+| `GET` | `/api/returns/{id}` | Admin | Return / credit note detail |
+| `POST` | `/api/returns/{id}/approve` | Admin | Approve, move stock and money, issue credit note |
+| `POST` | `/api/returns/{id}/reject` | Admin | Reject and release the reservation |
+
+Create request:
+
+```json
+{
+  "items": [
+    { "saleItemId": 12, "quantity": 1 }
+  ],
+  "reason": "Wrong size",
+  "refundMethod": "CASH",
+  "restocked": true
+}
+```
+
+`refundMethod` is one of `CASH`, `UPI`, `CARD`, `ORIGINAL`. `restocked`
+defaults to `true`; set it to `false` for damaged goods. Reject accepts an
+optional `{ "reason": "..." }` body.
 
 ---
 
@@ -394,6 +479,8 @@ products
 inventory_logs
 sales
 sale_items
+sale_returns
+sale_return_items
 ```
 
 ### Product
@@ -435,6 +522,12 @@ total
 payment_method
 created_at
 voided
+returned_total
+pending_return_total
+refunded_taxable_amount
+refunded_tax_amount
+refunded_cgst_amount
+refunded_sgst_amount
 ```
 
 ### Sale Item
@@ -449,6 +542,56 @@ price
 cost_price
 quantity
 subtotal
+returned_quantity
+pending_return_quantity
+refunded_amount
+refunded_taxable_amount
+refunded_tax_amount
+refunded_cgst_amount
+refunded_sgst_amount
+restocked_quantity
+pending_refund_amount
+pending_taxable_amount
+pending_tax_amount
+pending_cgst_amount
+pending_sgst_amount
+```
+
+### Sale Return
+
+```text
+id
+return_number
+credit_note_number
+sale_id
+status
+reason
+refund_method
+restocked
+refund_amount
+taxable_amount
+tax_amount
+cgst_amount
+sgst_amount
+created_by
+created_at
+reviewed_by
+reviewed_at
+rejection_reason
+```
+
+### Sale Return Item
+
+```text
+id
+return_id
+sale_item_id
+quantity
+refund_amount
+taxable_amount
+tax_amount
+cgst_amount
+sgst_amount
 ```
 
 ---

@@ -14,9 +14,11 @@ import com.creator.RetailFlow.sale.entity.CheckoutIdempotency;
 import com.creator.RetailFlow.sale.entity.DiscountType;
 import com.creator.RetailFlow.sale.entity.Sale;
 import com.creator.RetailFlow.sale.entity.SaleItem;
+import com.creator.RetailFlow.sale.entity.SaleReturnStatus;
 import com.creator.RetailFlow.sale.repository.CheckoutIdempotencyRepository;
 import com.creator.RetailFlow.sale.repository.SaleItemRepository;
 import com.creator.RetailFlow.sale.repository.SaleRepository;
+import com.creator.RetailFlow.sale.repository.SaleReturnRepository;
 import com.creator.RetailFlow.tax.GstCalculator;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,6 +51,7 @@ public class SaleService {
     private final DiscountService discountService;
     private final InvoiceNumberGenerator invoiceNumberGenerator;
     private final CheckoutIdempotencyRepository checkoutIdempotencyRepository;
+    private final SaleReturnRepository saleReturnRepository;
 
     @Value("${discount.max-amount:5000.00}")
     private BigDecimal maxDiscountAmount = new BigDecimal("5000.00");
@@ -60,7 +63,8 @@ public class SaleService {
             InventoryService inventoryService,
             DiscountService discountService,
             InvoiceNumberGenerator invoiceNumberGenerator,
-            CheckoutIdempotencyRepository checkoutIdempotencyRepository
+            CheckoutIdempotencyRepository checkoutIdempotencyRepository,
+            SaleReturnRepository saleReturnRepository
     ) {
         this.saleRepository = saleRepository;
         this.saleItemRepository = saleItemRepository;
@@ -69,6 +73,7 @@ public class SaleService {
         this.discountService = discountService;
         this.invoiceNumberGenerator = invoiceNumberGenerator;
         this.checkoutIdempotencyRepository = checkoutIdempotencyRepository;
+        this.saleReturnRepository = saleReturnRepository;
     }
 
     @Transactional
@@ -615,7 +620,9 @@ public class SaleService {
     @Transactional
     public Sale voidSale(Long id) {
 
-        Sale sale = saleRepository.findById(id)
+        // Lock the sale so a concurrent return cannot slip between the
+        // return check below and the restock.
+        Sale sale = saleRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Sale not found with id: " + id
                 ));
@@ -623,6 +630,24 @@ public class SaleService {
         if (sale.isVoided()) {
             throw new IllegalArgumentException(
                     "Sale is already voided"
+            );
+        }
+
+        /*
+         * An approved return already put its units back on the shelf. A
+         * pending return will do so when approved. Voiding the whole sale
+         * would restock those units a second time, so it is refused until
+         * the pending request is rejected.
+         */
+        if (saleReturnRepository.existsBySaleIdAndStatusIn(
+                id,
+                List.of(
+                        SaleReturnStatus.PENDING,
+                        SaleReturnStatus.APPROVED
+                )
+        )) {
+            throw new IllegalArgumentException(
+                    "Cannot void a sale that has pending or approved returns"
             );
         }
 
