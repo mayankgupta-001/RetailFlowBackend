@@ -413,6 +413,38 @@ public class ReturnService {
     }
 
     /*
+     * Full list for the CSV export. The export covers one date window
+     * (and optionally one status), so it is deliberately not paginated;
+     * the frontend turns the rows into a file.
+     */
+    @Transactional
+    public List<SaleReturn> getReturnsForExport(
+            LocalDateTime from,
+            LocalDateTime to,
+            SaleReturnStatus status
+    ) {
+
+        if (from == null || to == null) {
+            throw new IllegalArgumentException(
+                    "'from' and 'to' are required"
+            );
+        }
+
+        if (to.isBefore(from)) {
+            throw new IllegalArgumentException(
+                    "'to' must not be before 'from'"
+            );
+        }
+
+        List<SaleReturn> returns =
+                saleReturnRepository.findForExport(from, to, status);
+
+        returns.forEach(this::initializeForResponse);
+
+        return returns;
+    }
+
+    /*
      * Used by the controller after a unique-key collision: the request
      * that won has committed, so return its return. Runs outside the
      * rolled-back transaction because the controller is not transactional.

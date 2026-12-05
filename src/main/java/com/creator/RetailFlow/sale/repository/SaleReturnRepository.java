@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -85,6 +86,45 @@ public interface SaleReturnRepository
             @Param("status") SaleReturnStatus status,
             @Param("query") String query,
             Pageable pageable
+    );
+
+    /*
+     * Returns requested in a window. Used by the returns report and the
+     * CSV export. The graph loads everything the report reads so the
+     * aggregation never triggers a lazy load per row.
+     */
+    @EntityGraph(attributePaths = {
+            "items",
+            "items.saleItem",
+            "items.saleItem.product",
+            "sale"
+    })
+    @Query("""
+            select r from SaleReturn r
+            where r.createdAt >= :from and r.createdAt <= :to
+            order by r.createdAt asc
+            """)
+    List<SaleReturn> findForReport(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    @EntityGraph(attributePaths = {
+            "items",
+            "items.saleItem",
+            "items.saleItem.product",
+            "sale"
+    })
+    @Query("""
+            select r from SaleReturn r
+            where r.createdAt >= :from and r.createdAt <= :to
+              and (:status is null or r.status = :status)
+            order by r.createdAt desc
+            """)
+    List<SaleReturn> findForExport(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to,
+            @Param("status") SaleReturnStatus status
     );
 
     /*
