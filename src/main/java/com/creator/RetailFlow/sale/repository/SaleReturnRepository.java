@@ -139,12 +139,6 @@ public interface SaleReturnRepository
     // Used for RR-<invoice>-<n>. Safe because create holds the sale lock.
     long countBySaleId(Long saleId);
 
-    // Used for CN-<invoice>-<n>; only approved returns consume a number.
-    long countBySaleIdAndStatus(
-            Long saleId,
-            SaleReturnStatus status
-    );
-
     // A sale with a pending or approved return must not be voided: the
     // approved return already restocked units and voiding would add them
     // a second time.

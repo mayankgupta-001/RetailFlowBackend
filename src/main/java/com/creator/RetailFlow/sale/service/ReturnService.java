@@ -49,17 +49,20 @@ public class ReturnService {
     private final SaleItemRepository saleItemRepository;
     private final SaleReturnRepository saleReturnRepository;
     private final InventoryService inventoryService;
+    private final CreditNoteNumberGenerator creditNoteNumberGenerator;
 
     public ReturnService(
             SaleRepository saleRepository,
             SaleItemRepository saleItemRepository,
             SaleReturnRepository saleReturnRepository,
-            InventoryService inventoryService
+            InventoryService inventoryService,
+            CreditNoteNumberGenerator creditNoteNumberGenerator
     ) {
         this.saleRepository = saleRepository;
         this.saleItemRepository = saleItemRepository;
         this.saleReturnRepository = saleReturnRepository;
         this.inventoryService = inventoryService;
+        this.creditNoteNumberGenerator = creditNoteNumberGenerator;
     }
 
     @Transactional
@@ -651,18 +654,14 @@ public class ReturnService {
             );
         }
 
-        // Count approved returns BEFORE flipping this one to APPROVED so
-        // the current row is not included in its own credit-note number.
+        /*
+         * Credit notes get their own FY-consecutive series, not a serial
+         * scoped to the invoice. The counter row is locked until this
+         * approval commits, so concurrent approvals cannot share a number.
+         */
         if (saleReturn.getCreditNoteNumber() == null) {
-            long approvedCount =
-                    saleReturnRepository.countBySaleIdAndStatus(
-                            sale.getId(),
-                            SaleReturnStatus.APPROVED
-                    );
-
             saleReturn.setCreditNoteNumber(
-                    "CN-" + sale.getInvoiceNumber() + "-"
-                            + (approvedCount + 1)
+                    creditNoteNumberGenerator.next()
             );
         }
 
