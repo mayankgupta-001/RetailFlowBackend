@@ -1,0 +1,89 @@
+name: Bug report
+description: Report a reproducible problem with the backend
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Please search existing issues first, and remove tokens, passwords, and customer data from logs before submitting.
+
+        For security vulnerabilities, use the private reporting link instead: see [SECURITY.md](https://github.com/mayankgupta-001/RetailFlowBackend/blob/main/SECURITY.md).
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the observed behavior.
+      placeholder: Checkout returned 500 and stock was deducted twice...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the exact requests or UI steps.
+      placeholder: |
+        1. POST /api/auth/login with ...
+        2. POST /api/sales/checkout with ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should have happened instead?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Authentication / users
+        - Products / barcodes
+        - Inventory
+        - Checkout / sales
+        - Invoices / GST
+        - Returns / refunds
+        - Reporting
+        - Settings
+        - Build / deployment
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+      description: The commit SHA, branch, or release where this occurred.
+      placeholder: main @ a1b2c3d
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Java version, database, deployment target, browser (if relevant).
+      placeholder: JDK 25, PostgreSQL 16 (Docker), Chrome 130, Windows 11
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or error response
+      description: Paste the JSON error and/or stack trace with secrets removed.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and pull requests.
+          required: true
+        - label: I removed secrets and personal data from the report.
+          required: true
