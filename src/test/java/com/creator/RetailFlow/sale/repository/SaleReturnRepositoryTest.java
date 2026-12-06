@@ -19,6 +19,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +44,9 @@ class SaleReturnRepositoryTest {
 
     @Autowired
     private SaleReturnRepository saleReturnRepository;
+
+    @Autowired
+    private SaleItemRepository saleItemRepository;
 
     @Autowired
     private EntityManager entityManager;
@@ -135,6 +139,95 @@ class SaleReturnRepositoryTest {
                 .isNotNull();
     }
 
+    @Test
+    void findForReportFiltersByCreatedAtWindow() {
+
+        Sale sale = sale("INV-RET-3");
+        SaleItem item = item(sale);
+
+        saleRepository.saveAndFlush(sale);
+
+        SaleReturn november = saleReturn(
+                sale,
+                item,
+                "RR-INV-RET-3-1",
+                "priya",
+                SaleReturnStatus.APPROVED
+        );
+        november.setCreatedAt(LocalDateTime.of(2026, 11, 30, 23, 59));
+
+        SaleReturn december = saleReturn(
+                sale,
+                item,
+                "RR-INV-RET-3-2",
+                "admin",
+                SaleReturnStatus.PENDING
+        );
+        december.setCreatedAt(LocalDateTime.of(2026, 12, 1, 10, 0));
+
+        saleReturnRepository.saveAllAndFlush(
+                List.of(november, december)
+        );
+        entityManager.clear();
+
+        LocalDateTime from = LocalDateTime.of(2026, 12, 1, 0, 0);
+        LocalDateTime to = LocalDateTime.of(2026, 12, 31, 23, 59);
+
+        List<SaleReturn> report =
+                saleReturnRepository.findForReport(from, to);
+
+        assertThat(report)
+                .extracting(SaleReturn::getReturnNumber)
+                .containsExactly("RR-INV-RET-3-2");
+
+        // The graph loaded the lines, so the report can read them
+        // without an open session.
+        assertThat(report.get(0).getItems()).hasSize(1);
+        assertThat(report.get(0).getItems().get(0)
+                .getSaleItem().getProduct().getId()).isNotNull();
+
+        List<SaleReturn> pendingOnly =
+                saleReturnRepository.findForExport(
+                        from,
+                        to,
+                        SaleReturnStatus.PENDING
+                );
+
+        assertThat(pendingOnly)
+                .extracting(SaleReturn::getReturnNumber)
+                .containsExactly("RR-INV-RET-3-2");
+    }
+
+    @Test
+    void sumSoldUnitsByProductExcludesVoidedSales() {
+
+        Product product = product("BC-SOLD");
+        productRepository.saveAndFlush(product);
+
+        Sale kept = sale("INV-SOLD-1");
+        kept.getItems().add(item(kept, product, 3));
+        saleRepository.saveAndFlush(kept);
+
+        Sale voided = sale("INV-SOLD-2");
+        voided.setVoided(true);
+        voided.getItems().add(item(voided, product, 5));
+        saleRepository.saveAndFlush(voided);
+
+        entityManager.clear();
+
+        List<Object[]> rows =
+                saleItemRepository.sumSoldUnitsByProduct(
+                        LocalDateTime.now().minusDays(1),
+                        LocalDateTime.now().plusDays(1)
+                );
+
+        assertThat(rows).hasSize(1);
+        assertThat(((Number) rows.get(0)[0]).longValue())
+                .isEqualTo(product.getId());
+        assertThat(((Number) rows.get(0)[1]).longValue())
+                .isEqualTo(3L);
+    }
+
     private Sale sale(String invoiceNumber) {
 
         Sale sale = new Sale();
@@ -149,13 +242,7 @@ class SaleReturnRepositoryTest {
 
     private SaleItem item(Sale sale) {
 
-        Product product = new Product();
-        product.setName("Coffee");
-        product.setBarcode("BC-" + sale.getInvoiceNumber());
-        product.setSellingPrice(new BigDecimal("118.00"));
-        product.setStock(10);
-        product.setMinStock(0);
-        product.setTaxRate(new BigDecimal("18"));
+        Product product = product("BC-" + sale.getInvoiceNumber());
 
         productRepository.saveAndFlush(product);
 
@@ -171,6 +258,43 @@ class SaleReturnRepositoryTest {
         sale.getItems().add(item);
 
         return item;
+    }
+
+    private SaleItem item(
+            Sale sale,
+            Product product,
+            int quantity
+    ) {
+
+        SaleItem item = new SaleItem();
+        item.setSale(sale);
+        item.setProduct(product);
+        item.setProductName(product.getName());
+        item.setBarcode(product.getBarcode());
+        item.setPrice(new BigDecimal("118.00"));
+        item.setQuantity(quantity);
+        item.setSubtotal(
+                new BigDecimal("118.00").multiply(
+                        BigDecimal.valueOf(quantity)
+                )
+        );
+
+        sale.getItems().add(item);
+
+        return item;
+    }
+
+    private Product product(String barcode) {
+
+        Product product = new Product();
+        product.setName("Coffee");
+        product.setBarcode(barcode);
+        product.setSellingPrice(new BigDecimal("118.00"));
+        product.setStock(10);
+        product.setMinStock(0);
+        product.setTaxRate(new BigDecimal("18"));
+
+        return product;
     }
 
     private SaleReturn saleReturn(

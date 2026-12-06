@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -88,6 +89,45 @@ public interface SaleReturnRepository
     );
 
     /*
+     * Returns requested in a window. Used by the returns report and the
+     * CSV export. The graph loads everything the report reads so the
+     * aggregation never triggers a lazy load per row.
+     */
+    @EntityGraph(attributePaths = {
+            "items",
+            "items.saleItem",
+            "items.saleItem.product",
+            "sale"
+    })
+    @Query("""
+            select r from SaleReturn r
+            where r.createdAt >= :from and r.createdAt <= :to
+            order by r.createdAt asc
+            """)
+    List<SaleReturn> findForReport(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    @EntityGraph(attributePaths = {
+            "items",
+            "items.saleItem",
+            "items.saleItem.product",
+            "sale"
+    })
+    @Query("""
+            select r from SaleReturn r
+            where r.createdAt >= :from and r.createdAt <= :to
+              and (:status is null or r.status = :status)
+            order by r.createdAt desc
+            """)
+    List<SaleReturn> findForExport(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to,
+            @Param("status") SaleReturnStatus status
+    );
+
+    /*
      * Approve / reject lock the return first, then the sale. Create locks
      * only the sale, so the lock order is always return -> sale, never
      * the reverse.
@@ -98,12 +138,6 @@ public interface SaleReturnRepository
 
     // Used for RR-<invoice>-<n>. Safe because create holds the sale lock.
     long countBySaleId(Long saleId);
-
-    // Used for CN-<invoice>-<n>; only approved returns consume a number.
-    long countBySaleIdAndStatus(
-            Long saleId,
-            SaleReturnStatus status
-    );
 
     // A sale with a pending or approved return must not be voided: the
     // approved return already restocked units and voiding would add them

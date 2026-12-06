@@ -49,17 +49,20 @@ public class ReturnService {
     private final SaleItemRepository saleItemRepository;
     private final SaleReturnRepository saleReturnRepository;
     private final InventoryService inventoryService;
+    private final CreditNoteNumberGenerator creditNoteNumberGenerator;
 
     public ReturnService(
             SaleRepository saleRepository,
             SaleItemRepository saleItemRepository,
             SaleReturnRepository saleReturnRepository,
-            InventoryService inventoryService
+            InventoryService inventoryService,
+            CreditNoteNumberGenerator creditNoteNumberGenerator
     ) {
         this.saleRepository = saleRepository;
         this.saleItemRepository = saleItemRepository;
         this.saleReturnRepository = saleReturnRepository;
         this.inventoryService = inventoryService;
+        this.creditNoteNumberGenerator = creditNoteNumberGenerator;
     }
 
     @Transactional
@@ -413,6 +416,38 @@ public class ReturnService {
     }
 
     /*
+     * Full list for the CSV export. The export covers one date window
+     * (and optionally one status), so it is deliberately not paginated;
+     * the frontend turns the rows into a file.
+     */
+    @Transactional
+    public List<SaleReturn> getReturnsForExport(
+            LocalDateTime from,
+            LocalDateTime to,
+            SaleReturnStatus status
+    ) {
+
+        if (from == null || to == null) {
+            throw new IllegalArgumentException(
+                    "'from' and 'to' are required"
+            );
+        }
+
+        if (to.isBefore(from)) {
+            throw new IllegalArgumentException(
+                    "'to' must not be before 'from'"
+            );
+        }
+
+        List<SaleReturn> returns =
+                saleReturnRepository.findForExport(from, to, status);
+
+        returns.forEach(this::initializeForResponse);
+
+        return returns;
+    }
+
+    /*
      * Used by the controller after a unique-key collision: the request
      * that won has committed, so return its return. Runs outside the
      * rolled-back transaction because the controller is not transactional.
@@ -619,18 +654,14 @@ public class ReturnService {
             );
         }
 
-        // Count approved returns BEFORE flipping this one to APPROVED so
-        // the current row is not included in its own credit-note number.
+        /*
+         * Credit notes get their own FY-consecutive series, not a serial
+         * scoped to the invoice. The counter row is locked until this
+         * approval commits, so concurrent approvals cannot share a number.
+         */
         if (saleReturn.getCreditNoteNumber() == null) {
-            long approvedCount =
-                    saleReturnRepository.countBySaleIdAndStatus(
-                            sale.getId(),
-                            SaleReturnStatus.APPROVED
-                    );
-
             saleReturn.setCreditNoteNumber(
-                    "CN-" + sale.getInvoiceNumber() + "-"
-                            + (approvedCount + 1)
+                    creditNoteNumberGenerator.next()
             );
         }
 

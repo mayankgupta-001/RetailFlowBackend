@@ -54,6 +54,9 @@ class ReturnServiceTest {
     @Mock
     private InventoryService inventoryService;
 
+    @Mock
+    private CreditNoteNumberGenerator creditNoteNumberGenerator;
+
     @InjectMocks
     private ReturnService returnService;
 
@@ -211,17 +214,15 @@ class ReturnServiceTest {
                 .thenReturn(Optional.of(pending));
         when(saleRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(sale));
-        when(saleReturnRepository.countBySaleIdAndStatus(
-                1L,
-                SaleReturnStatus.APPROVED
-        )).thenReturn(0L);
+        when(creditNoteNumberGenerator.next())
+                .thenReturn("CN-26-27-0001");
 
         SaleReturn result = returnService.approve(20L, "admin");
 
         assertThat(result.getStatus())
                 .isEqualTo(SaleReturnStatus.APPROVED);
         assertThat(result.getCreditNoteNumber())
-                .isEqualTo("CN-INV-26-27-0001-1");
+                .isEqualTo("CN-26-27-0001");
         assertThat(result.getReviewedBy()).isEqualTo("admin");
         assertThat(result.getReviewedAt()).isNotNull();
 
@@ -391,6 +392,8 @@ class ReturnServiceTest {
                 .thenReturn(Optional.of(item));
         when(saleReturnRepository.save(any(SaleReturn.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+        when(creditNoteNumberGenerator.next())
+                .thenReturn("CN-26-27-0001");
 
         SaleReturn result = returnService.createReturn(
                 1L,
@@ -402,7 +405,7 @@ class ReturnServiceTest {
         assertThat(result.getStatus())
                 .isEqualTo(SaleReturnStatus.APPROVED);
         assertThat(result.getCreditNoteNumber())
-                .isEqualTo("CN-INV-26-27-0001-1");
+                .isEqualTo("CN-26-27-0001");
 
         assertThat(item.getReturnedQuantity()).isEqualTo(2);
         assertThat(item.getPendingReturnQuantity()).isZero();

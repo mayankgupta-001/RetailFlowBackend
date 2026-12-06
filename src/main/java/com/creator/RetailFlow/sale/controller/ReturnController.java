@@ -5,9 +5,11 @@ import com.creator.RetailFlow.sale.dto.PageResponse;
 import com.creator.RetailFlow.sale.dto.RejectReturnRequest;
 import com.creator.RetailFlow.sale.dto.ReturnItemResponse;
 import com.creator.RetailFlow.sale.dto.ReturnResponse;
+import com.creator.RetailFlow.sale.dto.ReturnsReportResponse;
 import com.creator.RetailFlow.sale.entity.SaleReturn;
 import com.creator.RetailFlow.sale.entity.SaleReturnItem;
 import com.creator.RetailFlow.sale.entity.SaleReturnStatus;
+import com.creator.RetailFlow.sale.service.ReturnReportService;
 import com.creator.RetailFlow.sale.service.ReturnService;
 import jakarta.validation.Valid;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -15,6 +17,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -27,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @RestController
@@ -34,9 +38,14 @@ import java.util.List;
 public class ReturnController {
 
     private final ReturnService returnService;
+    private final ReturnReportService returnReportService;
 
-    public ReturnController(ReturnService returnService) {
+    public ReturnController(
+            ReturnService returnService,
+            ReturnReportService returnReportService
+    ) {
         this.returnService = returnService;
+        this.returnReportService = returnReportService;
     }
 
     /*
@@ -141,6 +150,47 @@ public class ReturnController {
                 .map(this::toResponse);
 
         return PageResponse.from(responsePage);
+    }
+
+    /*
+     * Refunds by method, reason, product, cashier and day for one date
+     * window. Admin-only: it exposes cost and margin data.
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/returns/report")
+    public ReturnsReportResponse getReport(
+            @RequestParam("from")
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+            LocalDateTime from,
+            @RequestParam("to")
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+            LocalDateTime to
+    ) {
+
+        return returnReportService.getReport(from, to);
+    }
+
+    /*
+     * Full return list for the CSV export. The frontend formats the rows
+     * so the file matches the on-screen report exactly.
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/returns/export")
+    public List<ReturnResponse> exportReturns(
+            @RequestParam("from")
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+            LocalDateTime from,
+            @RequestParam("to")
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+            LocalDateTime to,
+            @RequestParam(value = "status", required = false)
+            SaleReturnStatus status
+    ) {
+
+        return returnService.getReturnsForExport(from, to, status)
+                .stream()
+                .map(this::toResponse)
+                .toList();
     }
 
     @PreAuthorize("hasRole('ADMIN')")

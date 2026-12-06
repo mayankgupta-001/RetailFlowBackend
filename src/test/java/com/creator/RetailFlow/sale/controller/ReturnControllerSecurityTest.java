@@ -1,6 +1,7 @@
 package com.creator.RetailFlow.sale.controller;
 
 import com.creator.RetailFlow.sale.entity.SaleReturn;
+import com.creator.RetailFlow.sale.service.ReturnReportService;
 import com.creator.RetailFlow.sale.service.ReturnService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +12,8 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -34,6 +37,9 @@ class ReturnControllerSecurityTest {
 
     @MockitoBean
     private ReturnService returnService;
+
+    @MockitoBean
+    private ReturnReportService returnReportService;
 
     @Test
     @WithMockUser(username = "priya", roles = "CASHIER")
@@ -68,5 +74,51 @@ class ReturnControllerSecurityTest {
 
         mockMvc.perform(post("/api/returns/1/reject"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "priya", roles = "CASHIER")
+    void cashierCannotViewTheReturnsReport() throws Exception {
+
+        mockMvc.perform(get("/api/returns/report")
+                        .param("from", "2026-12-01T00:00:00")
+                        .param("to", "2026-12-31T23:59:59"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "priya", roles = "CASHIER")
+    void cashierCannotExportReturns() throws Exception {
+
+        mockMvc.perform(get("/api/returns/export")
+                        .param("from", "2026-12-01T00:00:00")
+                        .param("to", "2026-12-31T23:59:59"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "admin", roles = "ADMIN")
+    void adminCanViewTheReturnsReport() throws Exception {
+
+        when(returnReportService.getReport(any(), any()))
+                .thenReturn(null);
+
+        mockMvc.perform(get("/api/returns/report")
+                        .param("from", "2026-12-01T00:00:00")
+                        .param("to", "2026-12-31T23:59:59"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(username = "admin", roles = "ADMIN")
+    void adminCanExportReturns() throws Exception {
+
+        when(returnService.getReturnsForExport(any(), any(), any()))
+                .thenReturn(List.of());
+
+        mockMvc.perform(get("/api/returns/export")
+                        .param("from", "2026-12-01T00:00:00")
+                        .param("to", "2026-12-31T23:59:59"))
+                .andExpect(status().isOk());
     }
 }
