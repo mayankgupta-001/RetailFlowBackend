@@ -1,0 +1,194 @@
+# Architecture
+
+RetailFlow Backend is a layered Spring Boot service. Controllers translate HTTP, services own the business rules and transaction boundaries, repositories own persistence, and PostgreSQL enforces the invariants that must survive concurrency.
+
+## System context
+
+```text
+RetailFlow Frontend (React + Vite)
+              │
+              │  JSON over HTTPS, Bearer JWT
+              ▼
+RetailFlow Backend (Spring Boot)
+  controllers → services → repositories
+              │
+              ▼
+        PostgreSQL 16
+     (Flyway-managed schema)
+```
+
+The backend has no server-side rendering and no session state; every request is authenticated from its JWT.
+
+## Package layout
+
+```text
+com.creator.RetailFlow
+├── auth/         accounts, login, JWT filter, admin seeding
+│   ├── config/   AdminSeeder
+│   ├── controller/ AuthController, UserController
+│   ├── filter/   JwtAuthenticationFilter
+│   └── service/  JwtService
+├── config/       SecurityConfig (CORS, filter chain)
+├── product/      products, barcode lookup, barcode images (ZXing)
+├── inventory/    stock adjustments, transaction history
+├── discount/     scheduled discounts
+├── sale/         checkout, invoices, returns, reporting
+├── settings/     store identity and GST details
+├── tax/          GstCalculator (tax-inclusive price split)
+└── exception/    API error mapping
+```
+
+Each business module follows the same shape: `controller`, `dto`, `entity`, `repository`, `service`.
+
+## Request lifecycle
+
+```text
+HTTP request
+   ↓
+JwtAuthenticationFilter        validates the token, sets the principal
+   ↓
+Controller                     binds/validates DTOs, checks @PreAuthorize
+   ↓
+Service                        business rules, @Transactional boundary
+   ↓
+Repository                     Spring Data JPA
+   ↓
+PostgreSQL
+```
+
+`spring.jpa.open-in-view=false` is deliberate: lazy loading cannot silently happen after the service transaction closes. Services either fetch what they need inside the transaction or repositories declare `@EntityGraph` for response mapping. This keeps N+1 queries visible instead of letting an open session hide them.
+
+## Checkout
+
+Checkout is one transaction. The shape is:
+
+```text
+Validate request
+   ↓
+Check idempotency key (before touching stock)
+   ↓
+Aggregate quantities per product
+   ↓
+Lock products in sorted ID order
+   ↓
+Validate stock
+   ↓
+Calculate subtotal
+   ↓
+Resolve and validate discount
+   ↓
+Split tax per line (GST)
+   ↓
+Persist sale + lines, deduct stock, write inventory logs
+   ↓
+Persist idempotency record
+   ↓
+Commit
+```
+
+Key rules:
+
+- **Locking** — products are locked with `SELECT ... FOR UPDATE` and processed in ascending product-ID order. Two concurrent checkouts touching the same products therefore acquire locks in the same order and cannot deadlock.
+- **Discount resolution** — a manual discount is capped by `MAX_DISCOUNT_AMOUNT`; a percentage cannot exceed 100%; the result cannot exceed the subtotal. A `discountId` is resolved server-side against the active schedule, so the client cannot choose the amount. Manual discount and scheduled discount are mutually exclusive.
+- **Idempotency** — the optional `Idempotency-Key` is checked before any lock or stock change. The first success stores the key, sale ID, and a SHA-256 hash of the canonical request. A replay with the same hash returns the original sale; a replay with a different payload is rejected with `400`. A database unique constraint arbitrates concurrent duplicates, and the losing request returns the winner's sale.
+- **Snapshotting** — sale lines copy product name, barcode, price, cost price, tax rate, and HSN at checkout time. Later product edits never rewrite an issued invoice.
+
+## Tax handling
+
+Prices are tax-inclusive (MRP). `GstCalculator` splits each line into taxable value and tax at the line's snapshot rate, then divides the tax into CGST and SGST. Splits are computed per line and rounded to paise, so the invoice totals always equal the sum of their lines.
+
+Rows created before GST support have null tax columns on purpose: they render without a tax block instead of a misleading `0.00`.
+
+## Document numbering
+
+Both invoice and credit-note numbers are **consecutive per financial year** (April 1 – March 31) and use the form `<TYPE>-<YY>-<YY>-<serial>`, e.g. `INV-26-27-0001` and `CN-26-27-0001`.
+
+```text
+InvoiceNumberGenerator / CreditNoteNumberGenerator
+   ↓
+SELECT ... FOR UPDATE on the single counter row
+   ↓
+financial year changed? reset last_number to 0
+   ↓
+increment, format with at least 4 digits, save
+```
+
+- `invoice_counter` and `credit_note_counter` are separate singleton tables (`id = 1`, enforced by `CHECK`). The row lock is held until the surrounding transaction commits, so concurrent checkouts/approvals cannot share a serial.
+- Hyphens are used instead of slashes because invoice numbers appear in URL paths and `%2F` is rejected by the servlet container.
+- The format stays inside the 16-character limit of Rule 46(b) of the CGST Rules.
+- Existing documents are never renumbered; the series is forward-only.
+
+## Returns and refunds
+
+Returns move money and stock only on approval:
+
+```text
+Cashier selects invoice lines
+        ↓
+Create PENDING return (reserve quantity + refund value)
+        ↓
+Admin reviews
+   ↙              ↘
+Approve           Reject
+  ↓                 ↓
+restock/write-off   release reservation
+  ↓                 ↓
+credit note         no stock or money change
+  ↓
+money and stock move
+```
+
+- **Reservations** — a pending return increments `pending_return_quantity` and pending refund/tax amounts on each sale line. A second cashier cannot reserve the same unit, and a return cannot be approved twice.
+- **Exact refunds** — the refund is the line's post-discount net (`taxable_amount + tax_amount`, or the discounted subtotal for pre-GST sales). The tax split is proportional and clamped to what remains, so the final return of a line refunds the exact balance without over-refunding or losing a paisa.
+- **Damaged units** — `restocked=false` refunds the customer and records a `DAMAGE` inventory log without changing stock. Reporting treats the unit cost as an unrecovered expense.
+- **Lock order** — create locks the sale; approve/reject lock the return and then the sale; restocking locks products in sorted ID order. The order is consistent, which prevents deadlocks.
+- **Cached counters** — `sales.returned_total` / `pending_return_total` / `refunded_*` and the equivalent `sale_items` columns let invoice reads and reports stay net of refunds without joining the return tables. The `sale_returns` rows remain the audit source of truth.
+- **Admin-created returns** are approved immediately in the same request because the admin is the approver.
+
+## Voiding
+
+Voiding locks the sale, refuses the operation when a `PENDING` or `APPROVED` return exists, restores stock through the inventory service, and marks the sale voided. Voiding twice is rejected. The guard exists because an approved return may already have restocked units; voiding would add them a second time.
+
+## Reporting
+
+The returns report is computed from audit rows, not cached counters:
+
+- Returns are selected by `sale_returns.created_at` inside the requested window.
+- Only `APPROVED` rows contribute refund money and units; `PENDING` and `REJECTED` contribute counts.
+- Sold units come from `sale_items` joined to non-voided sales in the same window.
+- Per-product return rate is `returnedUnits ÷ soldUnits`; it is `null` when nothing was sold.
+- Damaged cost is `cost_price_snapshot × quantity` for approved rows with `restocked = false`; `damagedCostedUnits` tracks lines that actually had a cost snapshot.
+- Refunds are grouped by method, reason (case-insensitive), product, cashier, and day.
+
+The admin sales report exposes per-line cost so the frontend computes gross profit and margin. The returns report exposes damaged cost so the frontend can subtract unrecovered stock from that margin.
+
+## Security model
+
+- Stateless JWT authentication; no sessions, no CSRF token (CSRF is disabled because there is no cookie-based auth).
+- `JwtAuthenticationFilter` authenticates every request that carries a bearer token.
+- Coarse rules live in `SecurityConfig` (HTTP layer), fine-grained rules use `@PreAuthorize` (method layer).
+- Public paths: `POST /api/auth/login`, `GET /api/products/*/barcode-image` (used by `<img>` tags), and `/error`.
+- Passwords are BCrypt hashes. The first admin is seeded once from `ADMIN_USERNAME` / `ADMIN_PASSWORD`; an existing account is never overwritten.
+- CORS allows exact origins from `FRONTEND_URL`, plus optional wildcard patterns for preview deployments. Trailing slashes and blank entries are normalized away.
+
+## Concurrency and consistency
+
+| Concern | Mechanism |
+|---|---|
+| Double checkout / double return | `Idempotency-Key` + unique constraint + request hash |
+| Concurrent stock changes | `PESSIMISTIC_WRITE` row locks, sorted product IDs |
+| Duplicate invoice or credit-note serial | Singleton counter row locked until commit |
+| Return reserved twice / approved twice | Row lock on return, status checks, reservation counters |
+| Void racing a return | Sale row lock, return-status guard |
+| Historical accuracy | Snapshot columns on sale lines; audit rows for returns |
+| Schema drift | Flyway migrations; Hibernate `ddl-auto=validate` |
+
+## Testing strategy
+
+Unit and slice tests run on H2 in PostgreSQL mode with `ddl-auto=create-drop`. They cover checkout validation, GST math, invoice/credit-note numbering, discount rules, returns approval/refund logic, report aggregation, repository locking queries, and controller security. Flyway migrations are validated by running the application against real PostgreSQL.
+
+## Notable trade-offs
+
+- A single counter row serializes document numbering. That is intentional: correctness and consecutive serials matter more than numbering throughput.
+- Audit rows plus cached counters duplicate some data. The duplication is deliberate so invoice reads stay cheap while reports can always rebuild from the audit trail.
+- Reports are SQL-aggregated per request rather than materialized. At shop scale this is simpler and always current; a materialized view can be added later if ranges grow.

@@ -1,82 +1,97 @@
 # Contributing to RetailFlow Backend
 
-Thank you for your interest in contributing to RetailFlow Backend. Contributions are welcome through issues and pull requests.
+Thanks for taking the time to contribute. This project follows a small, conventional workflow: discuss larger changes first, keep pull requests focused, and leave the test suite green.
 
 ## Before you start
 
-For significant changes, open an issue first so the proposed solution can be discussed before implementation. Small documentation fixes and clearly scoped bug fixes can usually be submitted directly as pull requests.
-
-Please search existing issues and pull requests before creating a new one.
+- Search existing issues and pull requests before opening a new one.
+- For significant behavior changes, open an issue first so the approach can be agreed on.
+- Small fixes, documentation updates, and clearly scoped bug fixes can go straight to a pull request.
+- Security problems must not be reported publicly — see [SECURITY.md](SECURITY.md).
 
 ## Development setup
 
-1. Fork the repository on GitHub.
-2. Clone your fork and create a feature branch:
+See [docs/SETUP.md](docs/SETUP.md) for prerequisites, environment variables, PostgreSQL, and running the app.
 
-   ```bash
-   git clone https://github.com/<your-username>/RetailFlowBackend.git
-   cd RetailFlowBackend
-   git checkout -b feature/short-description
-   ```
-
-3. Copy `.env.example` to `.env` and provide local development values.
-4. Start PostgreSQL with Docker Compose or use a local PostgreSQL instance.
-5. Run the application and tests with the Maven Wrapper.
+In short:
 
 ```bash
-./mvnw test
+cp .env.example .env      # fill in the values
+docker compose up -d postgres
 ./mvnw spring-boot:run
 ```
 
-The project uses Flyway for database migrations. Do not use Hibernate schema auto-update for shared databases. Add schema changes as a new versioned migration under:
+## Branches and commits
+
+Use a short, descriptive branch name:
+
+| Prefix | Use |
+|---|---|
+| `feat/` | New behavior |
+| `fix/` | Bug fixes |
+| `perf/` | Performance work |
+| `refactor/` | Internal restructuring with no behavior change |
+| `docs/` | Documentation only |
+| `chore/` | Tooling, dependencies, housekeeping |
+
+Example: `feat/returns-report`.
+
+Write commits in the imperative mood, optionally with a scope:
 
 ```text
-src/main/resources/db/migration/
+feat(returns): number credit notes per financial year
+fix(checkout): reject a scheduled discount combined with a manual one
+docs: split README into focused guides
+test(reports): cover damaged-return cost aggregation
 ```
 
-Use the naming format:
+Explain **why** in the body when the change is not obvious.
+
+## Code guidelines
+
+- Keep business rules in the service layer; controllers validate and translate HTTP.
+- Validate input at the API boundary and enforce important invariants again in the service.
+- Keep transaction boundaries explicit. Lock rows in a consistent order (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
+- Snapshot historical data on sale lines instead of joining live product data.
+- Never commit secrets, `.env`, build output, or local database files.
+- Update the relevant document when behavior, setup, or the schema changes.
+
+## Database changes
+
+Flyway owns the schema. Add a new migration under `src/main/resources/db/migration/`:
 
 ```text
-V7__description_of_change.sql
+V19__short_description.sql
 ```
 
-Never rewrite a migration that has already been applied. Add a new migration instead.
+Never edit or reorder an applied migration. `ddl-auto=validate` means the entity mapping and the migrated schema must agree. If a migration needs to be undone, write a corrective forward migration.
 
-## Making changes
+## Tests
 
-- Keep pull requests focused on one problem or feature.
-- Follow the existing package and service structure.
-- Put business rules in the service layer rather than controllers.
-- Validate input at the API boundary and enforce important rules again on the backend.
-- Avoid committing credentials, tokens, local database files, or generated build output.
-- Update documentation when behavior or setup changes.
-- Add or update tests for bug fixes and new behavior.
-
-## Testing requirements
-
-Before opening a pull request, run:
+Run the full suite before opening a pull request:
 
 ```bash
 ./mvnw test
 ```
 
-Your pull request should include tests for the changed behavior where practical. Database-related changes should verify that Flyway migrations run successfully and that Hibernate schema validation passes.
+Windows: `.\mvnw.cmd test`. A focused subset:
 
-## Commit and pull request guidelines
+```bash
+./mvnw "-Dtest=SaleServiceTest,ReturnServiceTest" test
+```
 
-Use a clear commit message that explains the change. Keep the pull request description concise but include:
+- Add or update tests for every bug fix and new behavior.
+- Tests use H2 in PostgreSQL mode; they must not depend on a running database.
+- Changes to migrations or JPA mappings should also be verified by starting the app against PostgreSQL.
 
-- What changed.
-- Why it changed.
-- How it was tested.
-- Any migration, deployment, or compatibility considerations.
+## Pull requests
 
-Pull requests should pass the available checks and receive review before merging. The repository maintainer makes the final merge decision.
-
-## Reporting security issues
-
-Please do not disclose security vulnerabilities in a public issue. Report them privately to the repository maintainer or through GitHub's private vulnerability reporting feature when enabled.
+- Keep the pull request focused on one problem.
+- Fill in the pull request template: what changed, why, how it was tested, and any migration or deployment notes.
+- Make sure CI is green before requesting review.
+- Do not force-push a branch that others are reviewing unless asked to.
+- The maintainer makes the final merge decision.
 
 ## License
 
-By contributing to RetailFlow Backend, you agree that your contribution may be distributed under the repository's [MIT License](LICENSE).
+By contributing, you agree that your contribution is distributed under the repository's [MIT License](LICENSE).
