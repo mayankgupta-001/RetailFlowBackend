@@ -36,6 +36,13 @@ The application loads `.env` from the working directory at startup (via `Dotenv`
 | `FRONTEND_URL` | `http://localhost:5173` | Exact browser origin allowed by CORS. Comma-separate several. No trailing slash. |
 | `CORS_ALLOWED_ORIGIN_PATTERNS` | empty | Optional wildcard origins, e.g. `https://retailflow-frontend-*.vercel.app`. |
 | `MAX_DISCOUNT_AMOUNT` | `5000.00` | Cap for a manual checkout discount, in rupees. |
+| `DEMO_MODE` | `false` | Enables the self-resetting public demo. Never enable on a database with real records. |
+| `DEMO_USERNAME` | `demo` | Demo account name. Must differ from `ADMIN_USERNAME`. |
+| `DEMO_PASSWORD` | `demo1234` | Demo account password. |
+| `DEMO_RESET_ON_STARTUP` | `true` | Rebuild demo data on every application start. |
+| `DEMO_RESET_INTERVAL_HOURS` | `6` | Reset interval advertised on the login page. |
+| `DEMO_RESET_CRON` | `0 0 */6 * * *` | Reset schedule (Spring cron, six fields). |
+| `DEMO_TIMEZONE` | `Asia/Kolkata` | Time zone for the demo reset schedule. |
 
 > **Secrets:** `.env` is git-ignored. Never commit real credentials. In production, inject the same values through the platform's secret store.
 

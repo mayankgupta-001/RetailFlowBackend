@@ -199,6 +199,7 @@ Both tables are seeded with the current financial year, so the first document af
 | V16 | `sale_returns`, `sale_return_items`, and cached return counters |
 | V17 | Return idempotency columns and partial unique index |
 | V18 | `credit_note_counter` table and financial-year seed |
+| V19 | `demo_control` singleton row for the demo owner kill switch |
 
 Migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why tests use Hibernate-generated H2 schemas instead of running Flyway.
 

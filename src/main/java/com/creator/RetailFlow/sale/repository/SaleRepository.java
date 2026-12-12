@@ -7,6 +7,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -43,5 +44,18 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
     @EntityGraph(attributePaths = "items")
     List<Sale> findTop20ByInvoiceNumberContainingIgnoreCaseOrderByCreatedAtDesc(
             String invoiceNumber
+    );
+
+    /*
+     * Demo seeding only. created_at is not updatable through the entity
+     * (an invoice date must never change), but a bulk update can still
+     * place newly seeded rows in the past so the dashboard and reports
+     * have a believable history.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("update Sale s set s.createdAt = :createdAt where s.id = :id")
+    int updateCreatedAt(
+            @Param("id") Long id,
+            @Param("createdAt") LocalDateTime createdAt
     );
 }
