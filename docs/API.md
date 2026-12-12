@@ -300,6 +300,49 @@ Notes:
 
 `stateCode` must be two digits or empty. An empty GSTIN makes invoices render as "Invoice" instead of "Tax Invoice"; the response exposes `gstRegistered` so clients do not re-implement the rule.
 
+## Demo
+
+These endpoints exist only when the deployment runs with `DEMO_MODE=true`. When it is off, `GET /api/demo/status` returns `enabled: false` and the two owner endpoints return `404`.
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `GET` | `/api/demo/status` | Public | Whether the demo is on, the demo credentials, whether writes are allowed, the reset interval, and whether the caller can manage it. |
+| `PATCH` | `/api/demo/writes` | Owner | Pause or resume editing for every non-owner account. |
+| `POST` | `/api/demo/reset` | Owner | Rebuild the seeded workspace immediately. |
+
+`canManage` is `true` only for the account named by `ADMIN_USERNAME`; the backend derives it from the bearer token, so the frontend never has to know the owner's name.
+
+```json
+// GET /api/demo/status
+{
+  "enabled": true,
+  "username": "demo",
+  "password": "demo1234",
+  "writesEnabled": true,
+  "resetIntervalHours": 6,
+  "canManage": false
+}
+```
+
+```json
+// PATCH /api/demo/writes
+{ "enabled": false }
+```
+
+While `writesEnabled` is `false`, a `HandlerInterceptor` rejects every mutating request (`POST`, `PUT`, `PATCH`, `DELETE`) from a non-owner account with `403` and a JSON body. The owner can still write and resume editing. `POST /api/demo/reset` returns the row counts it built:
+
+```json
+{
+  "message": "Demo workspace reset",
+  "products": 23,
+  "sales": 812,
+  "returns": 71,
+  "discounts": 4,
+  "durationMs": 4187,
+  "resetAt": "2026-12-12T18:00:04.512"
+}
+```
+
 ## Enumerations
 
 | Enum | Values |
