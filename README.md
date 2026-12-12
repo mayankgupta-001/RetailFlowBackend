@@ -48,28 +48,6 @@ docker compose up -d postgres
 
 The API listens on `http://localhost:8080` by default. On first start Flyway creates the schema, and an `ADMIN` account is seeded from `ADMIN_USERNAME` / `ADMIN_PASSWORD` if that username does not already exist. Set strong values before the first production start.
 
-## Public demo mode
-
-The same deployment can host a self-resetting portfolio demo. Set `DEMO_MODE=true` and, on startup, RetailFlow replaces all business data with a seeded workspace: 23 realistic products, discounts, store settings, four cashiers, roughly 95 days of sales, and a mix of approved, pending, rejected, and damaged returns. Visitors sign in as the demo `ADMIN`, so checkout, returns, inventory, discounts, reports, and settings are all fully editable.
-
-The demo is deliberately disposable:
-
-- **Scheduled reset** — a job rebuilds the workspace every six hours (`DEMO_RESET_CRON`, default `0 0 */6 * * *` in `DEMO_TIMEZONE`). Set `DEMO_RESET_ON_STARTUP=false` to keep data across restarts.
-- **Owner kill switch** — the account named by `ADMIN_USERNAME` can pause and resume editing from the in-app demo banner, or call the API. While paused, every mutating request from any non-owner account is rejected with `403`, so a demo-created admin cannot bypass it. The state is stored in the `demo_control` table and survives resets.
-- **Safe defaults** — `DEMO_MODE` defaults to `false`. Only enable it on a deployment that holds demo data, because a reset deletes products, sales, returns, discounts, counters, and every user except the owner and the demo account.
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `DEMO_MODE` | `false` | Enables demo seeding and the reset job. |
-| `DEMO_USERNAME` | `demo` | Demo account name (must differ from `ADMIN_USERNAME`). |
-| `DEMO_PASSWORD` | `demo1234` | Demo account password. |
-| `DEMO_RESET_ON_STARTUP` | `true` | Rebuild the workspace on every start. |
-| `DEMO_RESET_INTERVAL_HOURS` | `6` | Interval advertised on the login page. |
-| `DEMO_RESET_CRON` | `0 0 */6 * * *` | Reset schedule. |
-| `DEMO_TIMEZONE` | `Asia/Kolkata` | Time zone for the schedule. |
-
-The login page reads `GET /api/demo/status` (public) to show the demo credentials and a one-click sign-in. Owner-only controls are exposed at `PATCH /api/demo/writes` and `POST /api/demo/reset`. See the [API reference](docs/API.md#demo) for details.
-
 ## Documentation
 
 | Guide | What it covers |
@@ -93,7 +71,6 @@ src/main/java/com/creator/RetailFlow/
 ├── discount/    scheduled discounts
 ├── sale/        checkout, invoices, returns, reporting
 ├── settings/    store identity and GST details
-├── demo/        public sandbox seeding, reset job, owner controls
 └── exception/   shared API error handling
 ```
 
