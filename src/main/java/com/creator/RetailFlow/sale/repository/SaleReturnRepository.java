@@ -8,7 +8,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -146,22 +145,5 @@ public interface SaleReturnRepository
     boolean existsBySaleIdAndStatusIn(
             Long saleId,
             Collection<SaleReturnStatus> statuses
-    );
-
-    /*
-     * Demo seeding only. The request and review timestamps are written
-     * by the normal workflow at the current time; this moves the seeded
-     * rows to the historical date they represent.
-     */
-    @Modifying(flushAutomatically = true)
-    @Query("""
-            update SaleReturn r
-            set r.createdAt = :createdAt, r.reviewedAt = :reviewedAt
-            where r.id = :id
-            """)
-    int updateTimestamps(
-            @Param("id") Long id,
-            @Param("createdAt") LocalDateTime createdAt,
-            @Param("reviewedAt") LocalDateTime reviewedAt
     );
 }
