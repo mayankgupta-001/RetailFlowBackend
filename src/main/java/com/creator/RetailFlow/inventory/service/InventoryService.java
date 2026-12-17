@@ -9,10 +9,11 @@ import com.creator.RetailFlow.inventory.repository.InventoryLogRepository;
 import com.creator.RetailFlow.product.entity.Product;
 import com.creator.RetailFlow.product.repository.ProductRepository;
 import jakarta.transaction.Transactional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 @Service
 public class InventoryService {
@@ -130,8 +131,9 @@ public class InventoryService {
         inventoryLogRepository.save(inventoryLog);
     }
 
-    public List<InventoryLogResponse> getProductInventoryHistory(
-            Long productId
+    public Page<InventoryLogResponse> getProductInventoryHistory(
+            Long productId,
+            Pageable pageable
     ) {
 
         // Check whether the product exists
@@ -143,8 +145,7 @@ public class InventoryService {
 
         // Get inventory logs and convert them to DTO responses
         return inventoryLogRepository
-                .findByProductIdOrderByCreatedAtDesc(productId)
-                .stream()
+                .findByProductId(productId, pageable)
                 .map(log -> new InventoryLogResponse(
                         log.getId(),
                         log.getProduct().getId(),
@@ -154,7 +155,6 @@ public class InventoryService {
                         log.getNewStock(),
                         log.getReason(),
                         log.getCreatedAt()
-                ))
-                .toList();
+                ));
     }
 }

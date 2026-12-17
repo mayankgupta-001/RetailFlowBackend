@@ -9,12 +9,13 @@ import com.creator.RetailFlow.product.repository.ProductRepository;
 import com.creator.RetailFlow.product.util.BarcodeGenerator;
 import com.creator.RetailFlow.product.util.BarcodeImageGenerator;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.List;
 
 @Service
 public class ProductService {
@@ -90,12 +91,38 @@ public class ProductService {
         }
     }
 
-    public List<ProductResponse> getAllProducts() {
+    public Page<ProductResponse> getProducts(
+            String query,
+            String category,
+            Pageable pageable
+    ) {
 
-        return productRepository.findAll()
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        String normalizedQuery = query == null ? "" : query.trim();
+        String normalizedCategory = category == null ? "" : category.trim();
+
+        Page<Product> products;
+
+        if (!normalizedQuery.isEmpty()) {
+            products = productRepository
+                    .findByNameContainingIgnoreCaseOrBarcodeContainingIgnoreCaseOrCategoryContainingIgnoreCase(
+                            normalizedQuery,
+                            normalizedQuery,
+                            normalizedQuery,
+                            pageable
+                    );
+        } else if (!normalizedCategory.isEmpty()
+                && !"All".equalsIgnoreCase(normalizedCategory)) {
+            products = "Uncategorized".equalsIgnoreCase(normalizedCategory)
+                    ? productRepository.findUncategorized(pageable)
+                    : productRepository.findByCategoryIgnoreCase(
+                            normalizedCategory,
+                            pageable
+                    );
+        } else {
+            products = productRepository.findAll(pageable);
+        }
+
+        return products.map(this::mapToResponse);
     }
 
     public ProductResponse getProductById(Long id) {

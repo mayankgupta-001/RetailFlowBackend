@@ -1,6 +1,7 @@
 package com.creator.RetailFlow.product.controller;
 
 
+import com.creator.RetailFlow.common.dto.PageResponse;
 import com.creator.RetailFlow.product.dto.CreateProductRequest;
 import com.creator.RetailFlow.product.dto.ProductResponse;
 import com.creator.RetailFlow.product.dto.UpdateProductRequest;
@@ -8,13 +9,14 @@ import com.creator.RetailFlow.product.service.ProductService;
 
 import jakarta.validation.Valid;
 
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/products")
@@ -34,9 +36,41 @@ public class ProductController {
         return productService.createProduct(request);
     }
 
+    /*
+     * Paginated catalogue. `query` matches name, barcode or category;
+     * `category` narrows to one category (the "Uncategorized" pseudo-
+     * category maps to products without a category).
+     */
     @GetMapping
-    public List<ProductResponse> getAllProducts() {
-        return productService.getAllProducts();
+    public PageResponse<ProductResponse> getProducts(
+            @RequestParam(value = "query", defaultValue = "") String query,
+            @RequestParam(value = "category", required = false) String category,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size
+    ) {
+
+        if (page < 0) {
+            throw new IllegalArgumentException(
+                    "'page' must not be negative"
+            );
+        }
+
+        if (size < 1 || size > 100) {
+            throw new IllegalArgumentException(
+                    "'size' must be between 1 and 100"
+            );
+        }
+
+        Pageable pageable = PageRequest.of(
+                page,
+                size,
+                Sort.by("name").ascending()
+                        .and(Sort.by("id").ascending())
+        );
+
+        return PageResponse.from(
+                productService.getProducts(query, category, pageable)
+        );
     }
 
     @GetMapping("/{id}")
