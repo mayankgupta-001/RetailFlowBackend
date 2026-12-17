@@ -1,4 +1,4 @@
-package com.creator.RetailFlow.sale.dto;
+package com.creator.RetailFlow.common.dto;
 
 import org.springframework.data.domain.Page;
 

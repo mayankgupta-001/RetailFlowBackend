@@ -1,7 +1,7 @@
 package com.creator.RetailFlow.sale.controller;
 
+import com.creator.RetailFlow.common.dto.PageResponse;
 import com.creator.RetailFlow.sale.dto.CheckoutRequest;
-import com.creator.RetailFlow.sale.dto.PageResponse;
 import com.creator.RetailFlow.sale.dto.SaleItemResponse;
 import com.creator.RetailFlow.sale.dto.SaleResponse;
 import com.creator.RetailFlow.sale.entity.Sale;

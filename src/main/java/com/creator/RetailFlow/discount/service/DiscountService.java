@@ -7,7 +7,8 @@ import com.creator.RetailFlow.exception.ResourceNotFoundException;
 import com.creator.RetailFlow.sale.entity.DiscountType;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -99,11 +100,9 @@ public class DiscountService {
                 ));
     }
 
-    public List<Discount> list() {
+    public Page<Discount> list(Pageable pageable) {
 
-        return discountRepository.findAll(
-                Sort.by(Sort.Direction.DESC, "id")
-        );
+        return discountRepository.findAll(pageable);
     }
 
     /*

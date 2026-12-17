@@ -69,7 +69,7 @@ Content-Type: application/json
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `POST` | `/api/products` | Admin | Create a product (`201`). |
-| `GET` | `/api/products` | Signed-in | List all products (not paginated). |
+| `GET` | `/api/products?query=&category=&page=&size=` | Signed-in | Paginated products, sorted by name. |
 | `GET` | `/api/products/{id}` | Signed-in | Get one product. |
 | `GET` | `/api/products/barcode/{barcode}` | Signed-in | Find a product by barcode. |
 | `GET` | `/api/products/{id}/barcode-image` | Public | PNG barcode image (usable in `<img>` without a token). |
@@ -92,12 +92,14 @@ Content-Type: application/json
 
 `barcode` is generated when omitted. `sellingPrice` must be greater than zero; `costPrice`, when supplied, must be greater than zero. `taxRate` is 0–100 and `hsnCode` is at most 8 characters.
 
+`GET /api/products` returns a `PageResponse`. `query` matches product name, barcode, or category (case-insensitive), and `category` narrows to one category (`Uncategorized` selects products with no category).
+
 ## Inventory
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `POST` | `/api/inventory/adjust` | Admin | Apply a stock adjustment (`204`). |
-| `GET` | `/api/inventory/logs/product/{productId}` | Signed-in | Stock history for one product, newest first. |
+| `GET` | `/api/inventory/logs/product/{productId}?page=&size=` | Signed-in | Paginated stock history for one product, newest first. |
 
 ```json
 {
@@ -114,7 +116,7 @@ Content-Type: application/json
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/discounts` | Signed-in | List discounts. |
+| `GET` | `/api/discounts?page=&size=` | Signed-in | Paginated discounts, newest first. |
 | `GET` | `/api/discounts/{id}` | Signed-in | Get one discount. |
 | `POST` | `/api/discounts` | Admin | Create a scheduled discount (`201`). |
 | `PUT` | `/api/discounts/{id}` | Admin | Replace a discount. |
