@@ -46,6 +46,8 @@ class SaleTaxPersistenceTest {
         product.setStock(10);
         product.setMinStock(0);
         product.setTaxRate(new BigDecimal("18"));
+        product.setPurchaseTaxRate(new BigDecimal("12"));
+        product.setItcEligible(true);
         product.setHsnCode("1001");
 
         productRepository.saveAndFlush(product);
@@ -69,6 +71,9 @@ class SaleTaxPersistenceTest {
         item.setPrice(new BigDecimal("118.00"));
         item.setQuantity(1);
         item.setSubtotal(new BigDecimal("118.00"));
+        item.setCostPrice(new BigDecimal("60.00"));
+        item.setPurchaseTaxRate(new BigDecimal("12"));
+        item.setItcEligible(true);
         item.setTaxRate(new BigDecimal("18"));
         item.setHsnCode("1001");
         item.setTaxableAmount(new BigDecimal("100.00"));
@@ -84,6 +89,14 @@ class SaleTaxPersistenceTest {
         Sale reloaded = saleRepository.findWithItemsById(saved.getId())
                 .orElseThrow();
 
+        Product reloadedProduct = productRepository
+                .findByBarcode("8900001")
+                .orElseThrow();
+
+        assertThat(reloadedProduct.getPurchaseTaxRate())
+                .isEqualByComparingTo("12");
+        assertThat(reloadedProduct.isItcEligible()).isTrue();
+
         assertThat(reloaded.getTotal()).isEqualByComparingTo("118.00");
         assertThat(reloaded.getTaxableAmount())
                 .isEqualByComparingTo("100.00");
@@ -95,6 +108,9 @@ class SaleTaxPersistenceTest {
 
         assertThat(reloadedItem.getTaxRate()).isEqualByComparingTo("18");
         assertThat(reloadedItem.getHsnCode()).isEqualTo("1001");
+        assertThat(reloadedItem.getCostPrice()).isEqualByComparingTo("60.00");
+        assertThat(reloadedItem.getPurchaseTaxRate()).isEqualByComparingTo("12");
+        assertThat(reloadedItem.isItcEligible()).isTrue();
         assertThat(reloadedItem.getTaxableAmount())
                 .isEqualByComparingTo("100.00");
         assertThat(reloadedItem.getTaxAmount())
@@ -148,5 +164,12 @@ class SaleTaxPersistenceTest {
 
         assertThat(reloaded.getItems().get(0).getTaxRate()).isNull();
         assertThat(reloaded.getItems().get(0).getTaxAmount()).isNull();
+
+        // Legacy lines carry the safe defaults: 0% purchase GST, no ITC.
+        assertThat(reloaded.getItems().get(0).getPurchaseTaxRate())
+                .isEqualByComparingTo("0");
+        assertThat(reloaded.getItems().get(0).isItcEligible()).isFalse();
+        assertThat(product.getPurchaseTaxRate()).isEqualByComparingTo("0");
+        assertThat(product.isItcEligible()).isFalse();
     }
 }

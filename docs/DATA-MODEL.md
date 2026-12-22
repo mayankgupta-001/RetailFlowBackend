@@ -5,7 +5,7 @@ PostgreSQL is the production database. Flyway owns the schema; Hibernate runs wi
 ## Principles
 
 - **Money** is `NUMERIC(12,2)` in rupees.
-- **Snapshots over joins** — issued invoices copy product name, barcode, price, cost, tax rate, and HSN. Later product edits never rewrite history.
+- **Snapshots over joins** — issued invoices copy product name, barcode, price, cost, purchase GST rate, ITC eligibility, selling tax rate, and HSN. Later product edits never rewrite history.
 - **Audit rows plus cached counters** — `sale_returns` / `sale_return_items` are the return audit trail; counters on `sales` and `sale_items` are a read cache so invoice reads and reports stay net of refunds.
 - **Forward-only migrations** — an applied migration is never edited; schema changes are new `V19__...sql` files.
 - **Local time zone** — each connection runs `SET TIME ZONE 'Asia/Kolkata'`, so `TIMESTAMP` columns and report windows use IST.
@@ -49,12 +49,14 @@ invoice_counter, credit_note_counter (singleton rows)
 | `id` | `BIGSERIAL` primary key. |
 | `name` | Required. |
 | `barcode` | Unique, required. Generated when the client omits it. |
-| `selling_price` | `NUMERIC(12,2)`, tax-inclusive, ≥ 0. |
-| `cost_price` | `NUMERIC(12,2)`, nullable, ≥ 0 when present. |
+| `selling_price` | `NUMERIC(12,2)`, tax-inclusive (selling GST), ≥ 0. |
+| `cost_price` | `NUMERIC(12,2)`, nullable, tax-inclusive (purchase GST), ≥ 0 when present. |
 | `stock` | Integer, ≥ 0. |
 | `min_stock` | Integer, ≥ 0; drives low-stock views. |
 | `category` | Optional. |
-| `tax_rate` | `NUMERIC(5,2)`, 0–100. |
+| `tax_rate` | Selling-side GST rate baked into `selling_price`, `NUMERIC(5,2)`, 0–100. |
+| `purchase_tax_rate` | Purchase-side GST rate baked into `cost_price`, `NUMERIC(5,2)`, 0–100, default 0. Independent of `tax_rate`. |
+| `itc_eligible` | Boolean, default false. When true, purchase GST is recoverable and margin reporting uses the GST-exclusive cost basis. |
 | `hsn_code` | Up to 8 characters. |
 | `created_at`, `updated_at` | Timestamps. |
 
@@ -98,7 +100,8 @@ invoice_counter, credit_note_counter (singleton rows)
 | `product_name`, `barcode` | Snapshots. |
 | `price`, `quantity`, `subtotal` | Line pricing at sale time. |
 | `cost_price` | Snapshot, nullable for pre-margin lines. |
-| `tax_rate`, `hsn_code` | Snapshots. |
+| `purchase_tax_rate`, `itc_eligible` | Purchase-side GST and ITC snapshot, defaulting to 0% and false for legacy lines. |
+| `tax_rate`, `hsn_code` | Selling-side GST and HSN snapshots. |
 | `taxable_amount`, `tax_amount`, `cgst_amount`, `sgst_amount` | Nullable for pre-GST lines. |
 | `returned_quantity`, `pending_return_quantity`, `restocked_quantity` | Return counters. |
 | `refunded_amount`, `refunded_taxable_amount`, `refunded_tax_amount`, `refunded_cgst_amount`, `refunded_sgst_amount` | Approved refunds. |
@@ -199,6 +202,7 @@ Both tables are seeded with the current financial year, so the first document af
 | V16 | `sale_returns`, `sale_return_items`, and cached return counters |
 | V17 | Return idempotency columns and partial unique index |
 | V18 | `credit_note_counter` table and financial-year seed |
+| V19 | Purchase-side GST rate and ITC eligibility on products and sale-item snapshots |
 
 Migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why tests use Hibernate-generated H2 schemas instead of running Flyway.
 

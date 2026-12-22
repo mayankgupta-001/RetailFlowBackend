@@ -212,6 +212,12 @@ public class SaleController {
                     itemResponse.setCostPrice(
                             includeCost ? item.getCostPrice() : null
                     );
+                    itemResponse.setPurchaseTaxRate(
+                            includeCost ? item.getPurchaseTaxRate() : null
+                    );
+                    itemResponse.setItcEligible(
+                            includeCost ? item.isItcEligible() : null
+                    );
                     itemResponse.setQuantity(item.getQuantity());
                     itemResponse.setSubtotal(item.getSubtotal());
                     itemResponse.setTaxRate(item.getTaxRate());

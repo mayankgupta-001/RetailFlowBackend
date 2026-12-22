@@ -39,6 +39,19 @@ public class UpdateProductRequest {
     )
     private BigDecimal taxRate;
 
+    // Same null-keeps-stored-value rule for the purchase-side GST rate
+    // and ITC flag, so older clients keep existing profit data intact.
+    @DecimalMin(value = "0.0", message = "Purchase tax rate cannot be negative")
+    @DecimalMax(value = "100.0", message = "Purchase tax rate cannot exceed 100")
+    @Digits(
+            integer = 3,
+            fraction = 2,
+            message = "Purchase tax rate must have at most 2 decimal places"
+    )
+    private BigDecimal purchaseTaxRate;
+
+    private Boolean itcEligible;
+
     // Blank clears the stored HSN code.
     @Size(max = 8, message = "HSN code must be at most 8 characters")
     private String hsnCode;
@@ -70,6 +83,14 @@ public class UpdateProductRequest {
         return taxRate;
     }
 
+    public BigDecimal getPurchaseTaxRate() {
+        return purchaseTaxRate;
+    }
+
+    public Boolean getItcEligible() {
+        return itcEligible;
+    }
+
     public String getHsnCode() {
         return hsnCode;
     }
@@ -96,6 +117,14 @@ public class UpdateProductRequest {
 
     public void setTaxRate(BigDecimal taxRate) {
         this.taxRate = taxRate;
+    }
+
+    public void setPurchaseTaxRate(BigDecimal purchaseTaxRate) {
+        this.purchaseTaxRate = purchaseTaxRate;
+    }
+
+    public void setItcEligible(Boolean itcEligible) {
+        this.itcEligible = itcEligible;
     }
 
     public void setHsnCode(String hsnCode) {

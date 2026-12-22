@@ -91,13 +91,15 @@ Key rules:
 - **Locking** — products are locked with `SELECT ... FOR UPDATE` and processed in ascending product-ID order. Two concurrent checkouts touching the same products therefore acquire locks in the same order and cannot deadlock.
 - **Discount resolution** — a manual discount is capped by `MAX_DISCOUNT_AMOUNT`; a percentage cannot exceed 100%; the result cannot exceed the subtotal. A `discountId` is resolved server-side against the active schedule, so the client cannot choose the amount. Manual discount and scheduled discount are mutually exclusive.
 - **Idempotency** — the optional `Idempotency-Key` is checked before any lock or stock change. The first success stores the key, sale ID, and a SHA-256 hash of the canonical request. A replay with the same hash returns the original sale; a replay with a different payload is rejected with `400`. A database unique constraint arbitrates concurrent duplicates, and the losing request returns the winner's sale.
-- **Snapshotting** — sale lines copy product name, barcode, price, cost price, tax rate, and HSN at checkout time. Later product edits never rewrite an issued invoice.
+- **Snapshotting** — sale lines copy product name, barcode, price, cost price, purchase GST rate, ITC eligibility, selling tax rate, and HSN at checkout time. Later product edits never rewrite an issued invoice.
 
 ## Tax handling
 
-Prices are tax-inclusive (MRP). `GstCalculator` splits each line into taxable value and tax at the line's snapshot rate, then divides the tax into CGST and SGST. Splits are computed per line and rounded to paise, so the invoice totals always equal the sum of their lines.
+Prices are tax-inclusive (MRP). `GstCalculator` splits each line into taxable value and tax at the line's snapshot selling rate, then divides the tax into CGST and SGST. Splits are computed per line and rounded to paise, so the invoice totals always equal the sum of their lines.
 
-Rows created before GST support have null tax columns on purpose: they render without a tax block instead of a misleading `0.00`.
+Purchase prices are also tax-inclusive, with an independent purchase GST rate snapshot. `GstCalculator.costBasis` converts a line's total GST-inclusive cost into the ITC-aware COGS basis: GST-exclusive purchase cost when input tax credit is eligible, otherwise the full GST-inclusive cost. Profit compares the ex-GST taxable sale value against this ITC-aware cost basis so inclusive and exclusive values are never mixed.
+
+Rows created before GST support have null tax columns on purpose: they render without a tax block instead of a misleading `0.00`. Legacy purchase lines default to 0% purchase GST and no ITC, so their cost basis stays the full recorded cost.
 
 ## Document numbering
 
@@ -157,10 +159,10 @@ The returns report is computed from audit rows, not cached counters:
 - Only `APPROVED` rows contribute refund money and units; `PENDING` and `REJECTED` contribute counts.
 - Sold units come from `sale_items` joined to non-voided sales in the same window.
 - Per-product return rate is `returnedUnits ÷ soldUnits`; it is `null` when nothing was sold.
-- Damaged cost is `cost_price_snapshot × quantity` for approved rows with `restocked = false`; `damagedCostedUnits` tracks lines that actually had a cost snapshot.
+- Damaged cost uses the same ITC-aware cost basis: `GstCalculator.costBasis(costPrice, quantity, purchaseTaxRate, itcEligible)` for approved rows with `restocked = false`; `damagedCostedUnits` tracks lines that actually had a cost snapshot.
 - Refunds are grouped by method, reason (case-insensitive), product, cashier, and day.
 
-The admin sales report exposes per-line cost so the frontend computes gross profit and margin. The returns report exposes damaged cost so the frontend can subtract unrecovered stock from that margin.
+The admin sales report exposes per-line cost, purchase GST rate, and ITC eligibility so the frontend computes gross profit and margin. The returns report exposes ITC-aware damaged cost so the frontend can subtract unrecovered stock from that margin.
 
 ## Security model
 

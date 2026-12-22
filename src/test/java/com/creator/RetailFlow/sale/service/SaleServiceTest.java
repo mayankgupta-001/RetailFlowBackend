@@ -192,6 +192,43 @@ class SaleServiceTest {
     }
 
     @Test
+    void checkoutSnapshotsPurchaseGstRateAndItcEligibility() {
+
+        Product product = product(
+                "Coffee",
+                "8900001",
+                "1200.00",
+                10
+        );
+        product.setCostPrice(new BigDecimal("600.00"));
+        product.setTaxRate(new BigDecimal("12"));
+        product.setPurchaseTaxRate(new BigDecimal("12"));
+        product.setItcEligible(true);
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        when(saleRepository.save(any(Sale.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Sale result = checkout(request(
+                1L,
+                1,
+                "0.00",
+                DiscountType.FIXED,
+                PaymentMethod.CASH
+        ));
+
+        SaleItem item = result.getItems().get(0);
+
+        assertThat(item.getCostPrice()).isEqualByComparingTo("600.00");
+        assertThat(item.getPurchaseTaxRate()).isEqualByComparingTo("12");
+        assertThat(item.isItcEligible()).isTrue();
+        assertThat(item.getTaxableAmount()).isEqualByComparingTo("1071.43");
+        assertThat(item.getTaxAmount()).isEqualByComparingTo("128.57");
+    }
+
+    @Test
     void checkoutLeavesCostPriceNullWhenTheProductHasNone() {
 
         Product product = product(

@@ -296,9 +296,12 @@ public class SaleService {
             saleItem.setProductName(product.getName());
             saleItem.setBarcode(product.getBarcode());
             saleItem.setPrice(product.getSellingPrice());
-            // Snapshot the cost at checkout so margin reporting reflects
-            // the price paid to the supplier at the time of the sale.
+            // Snapshot the cost and purchase-side GST/ITC at checkout so
+            // margin reporting reflects the price paid to the supplier at
+            // the time of the sale, not later edits.
             saleItem.setCostPrice(product.getCostPrice());
+            saleItem.setPurchaseTaxRate(product.getPurchaseTaxRate());
+            saleItem.setItcEligible(product.isItcEligible());
             saleItem.setQuantity(quantity);
             saleItem.setSubtotal(itemSubtotal);
 

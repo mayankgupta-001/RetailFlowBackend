@@ -253,4 +253,59 @@ class GstCalculatorTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Tax rate cannot exceed 100%");
     }
+
+    @Test
+    void splitsInclusivePurchaseAndSellingAmountsIndependently() {
+
+        GstCalculator.TaxSplit purchase =
+                GstCalculator.splitInclusive(money("600.00"), money("12"));
+        GstCalculator.TaxSplit sale =
+                GstCalculator.splitInclusive(money("1200.00"), money("12"));
+
+        assertThat(purchase.taxableAmount()).isEqualByComparingTo("535.71");
+        assertThat(purchase.taxAmount()).isEqualByComparingTo("64.29");
+        assertThat(sale.taxableAmount()).isEqualByComparingTo("1071.43");
+        assertThat(sale.taxAmount()).isEqualByComparingTo("128.57");
+
+        // Sale taxable value minus ITC-eligible purchase cost.
+        assertThat(
+                sale.taxableAmount().subtract(purchase.taxableAmount())
+        ).isEqualByComparingTo("535.72");
+
+        // Without ITC the full GST-inclusive purchase cost is an expense.
+        assertThat(
+                sale.taxableAmount().subtract(money("600.00"))
+        ).isEqualByComparingTo("471.43");
+    }
+
+    @Test
+    void costBasisUsesInclusiveCostWithoutItcAndExclusiveCostWithItc() {
+
+        // Single unit, 12% purchase GST baked into ₹600.
+        assertThat(GstCalculator.costBasis(
+                money("600.00"), 1, money("12"), false
+        )).isEqualByComparingTo("600.00");
+
+        assertThat(GstCalculator.costBasis(
+                money("600.00"), 1, money("12"), true
+        )).isEqualByComparingTo("535.71");
+
+        // Zero-rate or missing rate leaves the whole cost in COGS.
+        assertThat(GstCalculator.costBasis(
+                money("600.00"), 1, BigDecimal.ZERO, true
+        )).isEqualByComparingTo("600.00");
+
+        // Split is on the line total, not per unit.
+        assertThat(GstCalculator.costBasis(
+                money("0.05"), 3, money("18"), true
+        )).isEqualByComparingTo("0.13");
+        assertThat(GstCalculator.costBasis(
+                money("0.05"), 3, money("18"), false
+        )).isEqualByComparingTo("0.15");
+
+        // Unknown historical cost stays unknown.
+        assertThat(GstCalculator.costBasis(
+                null, 1, money("12"), true
+        )).isNull();
+    }
 }

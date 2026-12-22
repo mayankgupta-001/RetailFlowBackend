@@ -36,6 +36,17 @@ public class Product {
     @Column(name = "tax_rate", nullable = false, precision = 5, scale = 2)
     private BigDecimal taxRate = BigDecimal.ZERO;
 
+    // GST rate baked into costPrice, which is tax-inclusive too. It can
+    // differ from the selling rate because input and output supplies are
+    // rated independently.
+    @Column(name = "purchase_tax_rate", nullable = false, precision = 5, scale = 2)
+    private BigDecimal purchaseTaxRate = BigDecimal.ZERO;
+
+    // Whether input tax credit on this product's purchase GST is
+    // recoverable. Only affects cost basis / profit, never the price paid.
+    @Column(name = "itc_eligible", nullable = false)
+    private boolean itcEligible = false;
+
     @Column(name = "hsn_code", length = 8)
     private String hsnCode;
 
@@ -86,6 +97,14 @@ public class Product {
         return taxRate;
     }
 
+    public BigDecimal getPurchaseTaxRate() {
+        return purchaseTaxRate;
+    }
+
+    public boolean isItcEligible() {
+        return itcEligible;
+    }
+
     public String getHsnCode() {
         return hsnCode;
     }
@@ -128,6 +147,16 @@ public class Product {
 
     public void setTaxRate(BigDecimal taxRate) {
         this.taxRate = taxRate == null ? BigDecimal.ZERO : taxRate;
+    }
+
+    public void setPurchaseTaxRate(BigDecimal purchaseTaxRate) {
+        this.purchaseTaxRate = purchaseTaxRate == null
+                ? BigDecimal.ZERO
+                : purchaseTaxRate;
+    }
+
+    public void setItcEligible(boolean itcEligible) {
+        this.itcEligible = itcEligible;
     }
 
     public void setHsnCode(String hsnCode) {

@@ -47,6 +47,17 @@ public class SaleItem {
     @Column(name = "cost_price", precision = 12, scale = 2)
     private BigDecimal costPrice;
 
+    /*
+     * Purchase-side GST snapshot. purchaseTaxRate is the rate baked into
+     * costPrice, and itcEligible records whether that input GST was
+     * recoverable for this sale. Legacy lines default to 0% and no ITC.
+     */
+    @Column(name = "purchase_tax_rate", nullable = false, precision = 5, scale = 2)
+    private BigDecimal purchaseTaxRate = BigDecimal.ZERO;
+
+    @Column(name = "itc_eligible", nullable = false)
+    private boolean itcEligible = false;
+
     @Column(nullable = false)
     private Integer quantity;
 
@@ -169,6 +180,24 @@ public class SaleItem {
 
     public void setCostPrice(BigDecimal costPrice) {
         this.costPrice = costPrice;
+    }
+
+    public BigDecimal getPurchaseTaxRate() {
+        return purchaseTaxRate;
+    }
+
+    public void setPurchaseTaxRate(BigDecimal purchaseTaxRate) {
+        this.purchaseTaxRate = purchaseTaxRate == null
+                ? BigDecimal.ZERO
+                : purchaseTaxRate;
+    }
+
+    public boolean isItcEligible() {
+        return itcEligible;
+    }
+
+    public void setItcEligible(boolean itcEligible) {
+        this.itcEligible = itcEligible;
     }
 
     public Integer getQuantity() {
