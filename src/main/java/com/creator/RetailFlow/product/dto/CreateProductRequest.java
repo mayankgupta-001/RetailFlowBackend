@@ -46,6 +46,18 @@ public class CreateProductRequest {
     )
     private BigDecimal taxRate;
 
+    // Optional on create (defaults to 0% purchase GST and no ITC).
+    @DecimalMin(value = "0.0", message = "Purchase tax rate cannot be negative")
+    @DecimalMax(value = "100.0", message = "Purchase tax rate cannot exceed 100")
+    @Digits(
+            integer = 3,
+            fraction = 2,
+            message = "Purchase tax rate must have at most 2 decimal places"
+    )
+    private BigDecimal purchaseTaxRate;
+
+    private Boolean itcEligible;
+
     @Size(max = 8, message = "HSN code must be at most 8 characters")
     private String hsnCode;
 
@@ -84,6 +96,14 @@ public class CreateProductRequest {
         return taxRate;
     }
 
+    public BigDecimal getPurchaseTaxRate() {
+        return purchaseTaxRate;
+    }
+
+    public Boolean getItcEligible() {
+        return itcEligible;
+    }
+
     public String getHsnCode() {
         return hsnCode;
     }
@@ -118,6 +138,14 @@ public class CreateProductRequest {
 
     public void setTaxRate(BigDecimal taxRate) {
         this.taxRate = taxRate;
+    }
+
+    public void setPurchaseTaxRate(BigDecimal purchaseTaxRate) {
+        this.purchaseTaxRate = purchaseTaxRate;
+    }
+
+    public void setItcEligible(Boolean itcEligible) {
+        this.itcEligible = itcEligible;
     }
 
     public void setHsnCode(String hsnCode) {

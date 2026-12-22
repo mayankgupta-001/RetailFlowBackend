@@ -236,6 +236,54 @@ class ReturnReportServiceTest {
     }
 
     @Test
+    void damagedCostUsesItcEligiblePurchaseCostBasis() {
+
+        Product coffee = product(300L, "Coffee");
+        Sale sale = new Sale();
+        SaleItem coffeeLine = saleItem(sale, coffee, "600.00");
+        coffeeLine.setPurchaseTaxRate(new BigDecimal("12"));
+        coffeeLine.setItcEligible(true);
+
+        SaleReturn damaged = saleReturn(
+                sale,
+                "priya",
+                SaleReturnStatus.APPROVED,
+                RefundMethod.CASH,
+                false,
+                LocalDateTime.of(2026, 12, 2, 10, 0),
+                "1200.00",
+                "Damaged"
+        );
+        damaged.getItems().add(
+                line(damaged, coffeeLine, 1, "1200.00")
+        );
+
+        when(saleReturnRepository.findForReport(from, to))
+                .thenReturn(List.of(damaged));
+        when(saleItemRepository.sumSoldUnitsByProduct(from, to))
+                .thenReturn(List.of());
+
+        ReturnsReportResponse report =
+                returnReportService.getReport(from, to);
+
+        // ₹600 inclusive at 12% GST -> ₹535.71 GST-exclusive cost when
+        // ITC is claimable.
+        assertThat(report.summary().damagedCost())
+                .isEqualByComparingTo("535.71");
+        assertThat(byProduct(report, 300L).damagedCost())
+                .isEqualByComparingTo("535.71");
+
+        // Turning ITC off puts the full ₹600 purchase cost back in COGS.
+        coffeeLine.setItcEligible(false);
+
+        ReturnsReportResponse withoutItc =
+                returnReportService.getReport(from, to);
+
+        assertThat(withoutItc.summary().damagedCost())
+                .isEqualByComparingTo("600.00");
+    }
+
+    @Test
     void returnRateIsNullWhenNothingWasSoldInTheWindow() {
 
         Product coffee = product(100L, "Coffee");

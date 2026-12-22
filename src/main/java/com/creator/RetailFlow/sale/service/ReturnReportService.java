@@ -8,6 +8,7 @@ import com.creator.RetailFlow.sale.entity.SaleReturnItem;
 import com.creator.RetailFlow.sale.entity.SaleReturnStatus;
 import com.creator.RetailFlow.sale.repository.SaleItemRepository;
 import com.creator.RetailFlow.sale.repository.SaleReturnRepository;
+import com.creator.RetailFlow.tax.GstCalculator;
 import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
@@ -175,8 +176,13 @@ public class ReturnReportService {
                     if (cost != null) {
                         damagedCostedUnits += quantity;
 
-                        BigDecimal lineCost = cost.multiply(
-                                BigDecimal.valueOf(quantity)
+                        // ITC-aware: full inclusive cost when ITC is not
+                        // available, GST-exclusive cost when it is.
+                        BigDecimal lineCost = GstCalculator.costBasis(
+                                cost,
+                                quantity,
+                                saleItem.getPurchaseTaxRate(),
+                                saleItem.isItcEligible()
                         );
 
                         damagedCost = damagedCost.add(lineCost);

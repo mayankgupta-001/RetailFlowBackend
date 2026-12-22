@@ -12,6 +12,9 @@ public class SaleItemResponse {
     // Only populated on ADMIN report responses; null for cashier-facing
     // invoice reads so cost never leaks to the shop floor.
     private BigDecimal costPrice;
+    // Purchase-side GST snapshot, same ADMIN-only exposure as costPrice.
+    private BigDecimal purchaseTaxRate;
+    private Boolean itcEligible;
     private Integer quantity;
     private BigDecimal subtotal;
     private BigDecimal taxRate;
@@ -75,6 +78,22 @@ public class SaleItemResponse {
 
     public void setCostPrice(BigDecimal costPrice) {
         this.costPrice = costPrice;
+    }
+
+    public BigDecimal getPurchaseTaxRate() {
+        return purchaseTaxRate;
+    }
+
+    public void setPurchaseTaxRate(BigDecimal purchaseTaxRate) {
+        this.purchaseTaxRate = purchaseTaxRate;
+    }
+
+    public Boolean getItcEligible() {
+        return itcEligible;
+    }
+
+    public void setItcEligible(Boolean itcEligible) {
+        this.itcEligible = itcEligible;
     }
 
     public Integer getQuantity() {

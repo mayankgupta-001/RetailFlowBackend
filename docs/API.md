@@ -86,11 +86,13 @@ Content-Type: application/json
   "minStock": 5,
   "category": "Apparel",
   "taxRate": 5.00,
+  "purchaseTaxRate": 12.00,
+  "itcEligible": true,
   "hsnCode": "6205"
 }
 ```
 
-`barcode` is generated when omitted. `sellingPrice` must be greater than zero; `costPrice`, when supplied, must be greater than zero. `taxRate` is 0–100 and `hsnCode` is at most 8 characters.
+`barcode` is generated when omitted. `sellingPrice` and `costPrice` are GST-inclusive; `costPrice`, when supplied, must be greater than zero. `taxRate` is the selling-side GST rate baked into `sellingPrice`; `purchaseTaxRate` is the independent purchase-side GST rate baked into `costPrice`. Both rates are 0–100, default to 0, and `itcEligible` defaults to false. On update (`PUT`), omitting `taxRate`, `purchaseTaxRate`, or `itcEligible` keeps the stored value. `hsnCode` is at most 8 characters.
 
 `GET /api/products` returns a `PageResponse`. `query` matches product name, barcode, or category (case-insensitive), and `category` narrows to one category (`Uncategorized` selects products with no category).
 
@@ -171,7 +173,7 @@ Idempotency-Key: 3f6c1d2e-8b4a-4c1f-9d7e-2a5b6c7d8e9f
 - To apply a scheduled discount, send `"discount": 0, "discountId": 3`. The backend resolves and validates the value; the client cannot dictate it.
 - `paymentMethod` is `CASH`, `UPI`, or `CARD`.
 
-The response is a `SaleResponse` with `id`, `invoiceNumber`, totals, GST split, payment method, `soldBy`, `createdAt`, `voided`, return counters, and line items. Supplier `costPrice` is intentionally omitted here and included only in the admin sales report.
+The response is a `SaleResponse` with `id`, `invoiceNumber`, totals, GST split, payment method, `soldBy`, `createdAt`, `voided`, return counters, and line items. Supplier cost fields (`costPrice`, `purchaseTaxRate`, `itcEligible`) are intentionally omitted here and included only in the admin sales report.
 
 ### Sales report
 
@@ -180,7 +182,11 @@ GET /api/sales?from=2026-12-01T00:00:00&to=2026-12-31T23:59:59&page=0&size=50
 Authorization: Bearer <admin-token>
 ```
 
-Returns a `PageResponse` of sales. `costPrice` is included per line so the frontend can compute gross profit and margin.
+Returns a `PageResponse` of sales. Each line includes `costPrice`, `purchaseTaxRate`, and `itcEligible` so the frontend can compute GST-aware gross profit and margin:
+
+- Revenue is the GST-exclusive taxable value (`taxableAmount` net of refunded taxable value).
+- Cost basis is ITC-aware: when `itcEligible` is true, cost is the GST-exclusive portion of the line's GST-inclusive cost at `purchaseTaxRate`; otherwise the full GST-inclusive cost is used.
+- The split is applied to the line's total inclusive cost, not per unit, and rounded to paise using `GstCalculator.costBasis`.
 
 ### Voiding
 
@@ -280,7 +286,7 @@ Notes:
 - Returns are filtered by request date (`createdAt`). Only `APPROVED` rows contribute money and units; pending and rejected rows contribute counts.
 - `soldUnits` comes from non-voided sale lines in the same window.
 - `returnRatePct` is `returnedUnits ÷ soldUnits × 100`, or `null` when nothing was sold.
-- `damagedCost` is `costPrice × quantity` for approved, non-restocked units. `damagedCostedUnits` counts only lines that carried a cost snapshot.
+- `damagedCost` is the ITC-aware cost basis for approved, non-restocked units: `GstCalculator.costBasis(costPrice, quantity, purchaseTaxRate, itcEligible)`. That is the GST-exclusive purchase cost when ITC is eligible, and the full GST-inclusive cost otherwise. `damagedCostedUnits` counts only lines that carried a cost snapshot.
 - `byProduct` includes per-product `returnedUnits`, `soldUnits`, `returnRatePct`, `damagedUnits`, `damagedCost`, and `refundAmount`.
 
 ## Store settings

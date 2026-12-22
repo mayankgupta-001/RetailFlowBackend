@@ -52,6 +52,12 @@ public class ProductService {
                         ? BigDecimal.ZERO
                         : request.getTaxRate()
         );
+        product.setPurchaseTaxRate(
+                request.getPurchaseTaxRate() == null
+                        ? BigDecimal.ZERO
+                        : request.getPurchaseTaxRate()
+        );
+        product.setItcEligible(Boolean.TRUE.equals(request.getItcEligible()));
         product.setHsnCode(normalizeHsnCode(request.getHsnCode()));
 
         product.setCreatedAt(LocalDateTime.now());
@@ -173,6 +179,14 @@ public class ProductService {
             product.setTaxRate(request.getTaxRate());
         }
 
+        if (request.getPurchaseTaxRate() != null) {
+            product.setPurchaseTaxRate(request.getPurchaseTaxRate());
+        }
+
+        if (request.getItcEligible() != null) {
+            product.setItcEligible(request.getItcEligible());
+        }
+
         // Blank clears the code; null leaves it untouched.
         if (request.getHsnCode() != null) {
             product.setHsnCode(normalizeHsnCode(request.getHsnCode()));
@@ -209,6 +223,8 @@ public class ProductService {
                 product.getMinStock(),
                 product.getCategory(),
                 product.getTaxRate(),
+                product.getPurchaseTaxRate(),
+                product.isItcEligible(),
                 product.getHsnCode(),
                 product.getCreatedAt(),
                 product.getUpdatedAt()

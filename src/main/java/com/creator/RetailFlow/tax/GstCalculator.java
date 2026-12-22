@@ -50,6 +50,15 @@ public final class GstCalculator {
     ) {
     }
 
+    /** Tax split of a single tax-inclusive amount. */
+    public record TaxSplit(
+            BigDecimal taxableAmount,
+            BigDecimal taxAmount,
+            BigDecimal cgstAmount,
+            BigDecimal sgstAmount
+    ) {
+    }
+
     /** Invoice-level totals plus the per-line breakdown. */
     public record Breakdown(
             List<LineTax> lines,
@@ -58,6 +67,110 @@ public final class GstCalculator {
             BigDecimal cgstAmount,
             BigDecimal sgstAmount
     ) {
+    }
+
+    /**
+     * Splits one tax-inclusive amount into taxable value, tax and the two
+     * GST halves, using the same paise rounding as {@link #calculate}.
+     */
+    public static TaxSplit splitInclusive(
+            BigDecimal inclusiveAmount,
+            BigDecimal taxRate
+    ) {
+
+        if (inclusiveAmount == null) {
+            throw new IllegalArgumentException("Amount is required");
+        }
+
+        BigDecimal amount = money(inclusiveAmount);
+
+        if (amount.signum() < 0) {
+            throw new IllegalArgumentException(
+                    "Amount cannot be negative"
+            );
+        }
+
+        BigDecimal rate = taxRate == null ? BigDecimal.ZERO : taxRate;
+
+        if (rate.signum() < 0) {
+            throw new IllegalArgumentException(
+                    "Tax rate cannot be negative"
+            );
+        }
+
+        if (rate.compareTo(HUNDRED) > 0) {
+            throw new IllegalArgumentException(
+                    "Tax rate cannot exceed 100%"
+            );
+        }
+
+        BigDecimal taxable = rate.signum() == 0
+                ? amount
+                : amount.multiply(HUNDRED).divide(
+                        HUNDRED.add(rate),
+                        MONEY_SCALE,
+                        RoundingMode.HALF_UP
+                );
+
+        // Derive tax from the remainder so taxable + tax == amount.
+        BigDecimal tax = amount.subtract(taxable);
+
+        BigDecimal cgst = tax.divide(
+                TWO,
+                MONEY_SCALE,
+                RoundingMode.HALF_UP
+        );
+        BigDecimal sgst = tax.subtract(cgst);
+
+        return new TaxSplit(taxable, tax, cgst, sgst);
+    }
+
+    /**
+     * ITC-aware purchase cost for a quantity of a line.
+     *
+     * The full GST-inclusive cost is a deductible expense when input tax
+     * credit is not available. When it is available, input GST is
+     * recoverable, so only the GST-exclusive cost belongs in COGS. The
+     * split is applied to the line's total inclusive cost, never per unit,
+     * so quantity does not introduce a rounding drift.
+     *
+     * Returns null when the product had no cost snapshot.
+     */
+    public static BigDecimal costBasis(
+            BigDecimal inclusiveUnitCost,
+            int quantity,
+            BigDecimal purchaseTaxRate,
+            boolean itcEligible
+    ) {
+
+        if (inclusiveUnitCost == null) {
+            return null;
+        }
+
+        if (quantity < 0) {
+            throw new IllegalArgumentException(
+                    "Quantity cannot be negative"
+            );
+        }
+
+        BigDecimal unitCost = money(inclusiveUnitCost);
+
+        if (unitCost.signum() < 0) {
+            throw new IllegalArgumentException(
+                    "Cost price cannot be negative"
+            );
+        }
+
+        BigDecimal totalInclusive = unitCost
+                .multiply(BigDecimal.valueOf(quantity))
+                .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+
+        if (!itcEligible) {
+            return totalInclusive;
+        }
+
+        return splitInclusive(totalInclusive, purchaseTaxRate)
+                .taxableAmount();
     }
 
     public static Breakdown calculate(BigDecimal discount, List<Line> lines) {
@@ -125,39 +238,15 @@ public final class GstCalculator {
             );
             BigDecimal net = gross.subtract(lineDiscount);
 
-            BigDecimal rate = lines.get(i).taxRate() == null
-                    ? BigDecimal.ZERO
-                    : lines.get(i).taxRate();
-
-            if (rate.signum() < 0) {
-                throw new IllegalArgumentException(
-                        "Tax rate cannot be negative"
-                );
-            }
-
-            if (rate.compareTo(HUNDRED) > 0) {
-                throw new IllegalArgumentException(
-                        "Tax rate cannot exceed 100%"
-                );
-            }
-
-            BigDecimal taxable = rate.signum() == 0
-                    ? net
-                    : net.multiply(HUNDRED).divide(
-                            HUNDRED.add(rate),
-                            MONEY_SCALE,
-                            RoundingMode.HALF_UP
-                    );
-
-            // Derive tax from the remainder so taxable + tax == net.
-            BigDecimal tax = net.subtract(taxable);
-
-            BigDecimal cgst = tax.divide(
-                    TWO,
-                    MONEY_SCALE,
-                    RoundingMode.HALF_UP
+            TaxSplit split = splitInclusive(
+                    net,
+                    lines.get(i).taxRate()
             );
-            BigDecimal sgst = tax.subtract(cgst);
+
+            BigDecimal taxable = split.taxableAmount();
+            BigDecimal tax = split.taxAmount();
+            BigDecimal cgst = split.cgstAmount();
+            BigDecimal sgst = split.sgstAmount();
 
             lineTaxes.add(new LineTax(
                     lineDiscount,

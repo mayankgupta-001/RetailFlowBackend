@@ -13,6 +13,8 @@ public class ProductResponse {
     private Integer minStock;
     private String category;
     private BigDecimal taxRate;
+    private BigDecimal purchaseTaxRate;
+    private boolean itcEligible;
     private String hsnCode;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -27,6 +29,8 @@ public class ProductResponse {
             Integer minStock,
             String category,
             BigDecimal taxRate,
+            BigDecimal purchaseTaxRate,
+            boolean itcEligible,
             String hsnCode,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
@@ -40,6 +44,8 @@ public class ProductResponse {
         this.minStock = minStock;
         this.category = category;
         this.taxRate = taxRate;
+        this.purchaseTaxRate = purchaseTaxRate;
+        this.itcEligible = itcEligible;
         this.hsnCode = hsnCode;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
@@ -79,6 +85,14 @@ public class ProductResponse {
 
     public BigDecimal getTaxRate() {
         return taxRate;
+    }
+
+    public BigDecimal getPurchaseTaxRate() {
+        return purchaseTaxRate;
+    }
+
+    public boolean isItcEligible() {
+        return itcEligible;
     }
 
     public String getHsnCode() {
