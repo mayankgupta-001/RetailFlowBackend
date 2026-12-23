@@ -14,6 +14,11 @@
 -- old behaviour: 0% purchase GST and no ITC, which makes cost basis equal
 -- to the full GST-inclusive cost.
 
+-- V19 is reserved for the reverted demo control migration. Keeping its
+-- exact file here lets databases where that migration already ran pass
+-- Flyway validation; this migration then removes the orphaned table.
+DROP TABLE IF EXISTS demo_control;
+
 ALTER TABLE products
     ADD COLUMN purchase_tax_rate NUMERIC(5,2) NOT NULL DEFAULT 0.00,
     ADD COLUMN itc_eligible BOOLEAN NOT NULL DEFAULT FALSE;

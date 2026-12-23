@@ -123,7 +123,7 @@ Select-String -Path "target\surefire-reports\*.txt" -Pattern "Tests run:"
 | Symptom | Cause and fix |
 |---|---|
 | `Could not resolve placeholder 'JWT_SECRET'` | `.env` is missing or you started the app outside the repository root. Create it from `.env.example`. |
-| `Flyway validate failed` | An already-applied migration was edited. Restore it and add a new `V19__...sql` instead. |
+| `Flyway validate failed` | An already-applied migration was edited. Restore it and add a new `V20__...sql` instead. |
 | `Port 8080 was already in use` | Stop the other process or set `PORT=8081`. |
 | `401` on every request except login | Missing or expired `Authorization: Bearer ...` header. Log in again. |
 | Browser reports a CORS error | `FRONTEND_URL` must match the browser origin exactly, including scheme and port, without a trailing slash. |

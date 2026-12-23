@@ -30,6 +30,6 @@
 - [ ] The change is focused on one problem.
 - [ ] Tests were added or updated where behavior changed.
 - [ ] `./mvnw test` passes locally.
-- [ ] New schema changes are a new `V19__...sql` migration (no applied migration was edited).
+- [ ] New schema changes are a new `V20__...sql` migration (no applied migration was edited).
 - [ ] Documentation was updated if setup, API, or behavior changed.
 - [ ] No secrets, credentials, or generated build output are included.

@@ -61,7 +61,7 @@ Explain **why** in the body when the change is not obvious.
 Flyway owns the schema. Add a new migration under `src/main/resources/db/migration/`:
 
 ```text
-V19__short_description.sql
+V20__short_description.sql
 ```
 
 Never edit or reorder an applied migration. `ddl-auto=validate` means the entity mapping and the migrated schema must agree. If a migration needs to be undone, write a corrective forward migration.

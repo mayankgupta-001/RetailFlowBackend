@@ -65,7 +65,7 @@ Flyway runs at startup and applies every pending migration in `src/main/resource
 
 Rules:
 
-- **Never edit an applied migration.** Add `V19__description.sql` and later.
+- **Never edit an applied migration.** Add `V20__description.sql` and later.
 - **Never let Hibernate manage the schema.** `ddl-auto=validate` is intentional.
 - **Back up before upgrading.**
 - The first migration (`V7`) creates the `pg_trgm` extension. On managed PostgreSQL, either the app role can create extensions or a DBA must pre-create `pg_trgm`.

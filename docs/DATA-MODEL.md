@@ -7,7 +7,7 @@ PostgreSQL is the production database. Flyway owns the schema; Hibernate runs wi
 - **Money** is `NUMERIC(12,2)` in rupees.
 - **Snapshots over joins** — issued invoices copy product name, barcode, price, cost, purchase GST rate, ITC eligibility, selling tax rate, and HSN. Later product edits never rewrite history.
 - **Audit rows plus cached counters** — `sale_returns` / `sale_return_items` are the return audit trail; counters on `sales` and `sale_items` are a read cache so invoice reads and reports stay net of refunds.
-- **Forward-only migrations** — an applied migration is never edited; schema changes are new `V19__...sql` files.
+- **Forward-only migrations** - an applied migration is never edited; schema changes are new `V20__...sql` files.
 - **Local time zone** — each connection runs `SET TIME ZONE 'Asia/Kolkata'`, so `TIMESTAMP` columns and report windows use IST.
 
 ## Relationships
@@ -202,7 +202,8 @@ Both tables are seeded with the current financial year, so the first document af
 | V16 | `sale_returns`, `sale_return_items`, and cached return counters |
 | V17 | Return idempotency columns and partial unique index |
 | V18 | `credit_note_counter` table and financial-year seed |
-| V19 | Purchase-side GST rate and ITC eligibility on products and sale-item snapshots |
+| V19 | Original demo control table (reverted feature; file kept so already-migrated databases validate) |
+| V20 | Drop orphaned `demo_control`; purchase-side GST rate and ITC eligibility on products and sale-item snapshots |
 
 Migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why tests use Hibernate-generated H2 schemas instead of running Flyway.
 
