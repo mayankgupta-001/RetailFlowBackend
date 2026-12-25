@@ -49,8 +49,15 @@ public class InventoryService {
         // 3. Calculate new stock
         if (request.getType() == InventoryTransactionType.STOCK_IN) {
 
-            // Add stock
-            newStock = previousStock + request.getQuantity();
+            // Add stock while preventing integer overflow
+            try {
+                newStock = Math.addExact(previousStock, request.getQuantity());
+            } catch (ArithmeticException exception) {
+                throw new IllegalArgumentException(
+                        "Stock adjustment would cause integer overflow",
+                        exception
+                );
+            }
 
         } else if (request.getType() == InventoryTransactionType.STOCK_OUT) {
 
