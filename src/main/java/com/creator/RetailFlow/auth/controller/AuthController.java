@@ -6,6 +6,7 @@ import com.creator.RetailFlow.auth.dto.RegisterRequest;
 import com.creator.RetailFlow.auth.entity.User;
 import com.creator.RetailFlow.auth.repository.UserRepository;
 import com.creator.RetailFlow.auth.service.JwtService;
+import com.creator.RetailFlow.exception.InvalidCredentialsException;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -33,10 +34,10 @@ public class AuthController {
     @PostMapping("/login")
     public LoginResponse login(@Valid @RequestBody LoginRequest request) {
         User user = userRepository.findByUsername(request.getUsername())
-                .orElseThrow(() -> new IllegalArgumentException("Invalid username or password"));
+                .orElseThrow(InvalidCredentialsException::new);
 
         if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-            throw new IllegalArgumentException("Invalid username or password");
+            throw new InvalidCredentialsException();
         }
 
         String token = jwtService.generateToken(user.getUsername(), user.getRole().name());
