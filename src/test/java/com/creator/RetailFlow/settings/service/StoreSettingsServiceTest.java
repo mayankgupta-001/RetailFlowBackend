@@ -128,4 +128,87 @@ class StoreSettingsServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("State code must be two digits");
     }
+
+    @Test
+    void updateRejectsAStateCodeThatDoesNotMatchTheGstinPrefix() {
+
+        StoreSettings existing = existing();
+
+        when(repository.findFirstByOrderByIdAsc())
+                .thenReturn(Optional.of(existing));
+
+        StoreSettingsRequest request = request("19", "27AABCU9603R1ZM");
+
+        assertThatThrownBy(() -> service.update(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("19")
+                .hasMessageContaining("27");
+
+        assertThat(existing.getShopName()).isEqualTo("RetailFlow");
+        assertThat(existing.getStateCode()).isNull();
+        assertThat(existing.getGstin()).isNull();
+    }
+
+    @Test
+    void updateAcceptsAStateCodeThatMatchesTheGstinPrefix() {
+
+        when(repository.findFirstByOrderByIdAsc())
+                .thenReturn(Optional.of(existing()));
+
+        when(repository.save(any(StoreSettings.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        StoreSettings settings = service.update(request("27", "27aabcu9603r1zm"));
+
+        assertThat(settings.getStateCode()).isEqualTo("27");
+        assertThat(settings.getGstin()).isEqualTo("27AABCU9603R1ZM");
+    }
+
+    @Test
+    void updateKeepsTheOptionalBehaviourWhenTheStateCodeIsBlank() {
+
+        when(repository.findFirstByOrderByIdAsc())
+                .thenReturn(Optional.of(existing()));
+
+        when(repository.save(any(StoreSettings.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        StoreSettings settings = service.update(request("", "27AABCU9603R1ZM"));
+
+        assertThat(settings.getStateCode()).isNull();
+        assertThat(settings.getGstin()).isEqualTo("27AABCU9603R1ZM");
+    }
+
+    @Test
+    void updateKeepsTheOptionalBehaviourWhenTheGstinIsBlank() {
+
+        when(repository.findFirstByOrderByIdAsc())
+                .thenReturn(Optional.of(existing()));
+
+        when(repository.save(any(StoreSettings.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        StoreSettings settings = service.update(request("19", ""));
+
+        assertThat(settings.getStateCode()).isEqualTo("19");
+        assertThat(settings.getGstin()).isNull();
+    }
+
+    private static StoreSettings existing() {
+
+        StoreSettings settings = new StoreSettings();
+        settings.setShopName("RetailFlow");
+
+        return settings;
+    }
+
+    private static StoreSettingsRequest request(String stateCode, String gstin) {
+
+        StoreSettingsRequest request = new StoreSettingsRequest();
+        request.setShopName("Shop");
+        request.setStateCode(stateCode);
+        request.setGstin(gstin);
+
+        return request;
+    }
 }
