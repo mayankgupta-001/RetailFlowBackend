@@ -43,9 +43,9 @@ public class StoreSettingsService {
 
         StoreSettings settings = get();
 
-        settings.setShopName(request.getShopName().trim());
-        settings.setAddress(blankToNull(request.getAddress()));
-        settings.setPhone(blankToNull(request.getPhone()));
+        String shopName = request.getShopName().trim();
+        String address = blankToNull(request.getAddress());
+        String phone = blankToNull(request.getPhone());
 
         String stateCode = blankToNull(request.getStateCode());
 
@@ -55,8 +55,23 @@ public class StoreSettingsService {
             );
         }
 
+        String gstin = normalizeGstin(request.getGstin());
+
+        // The first two characters of a GSTIN are the GST state code of the
+        // registration, so a store cannot be saved under one state and taxed
+        // as another.
+        if (stateCode != null && gstin != null && !gstin.startsWith(stateCode)) {
+            throw new IllegalArgumentException(
+                    "State code " + stateCode
+                            + " does not match the GSTIN state code " + gstin.substring(0, 2)
+            );
+        }
+
+        settings.setShopName(shopName);
+        settings.setAddress(address);
+        settings.setPhone(phone);
         settings.setStateCode(stateCode);
-        settings.setGstin(normalizeGstin(request.getGstin()));
+        settings.setGstin(gstin);
 
         return repository.save(settings);
     }
