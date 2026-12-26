@@ -69,12 +69,15 @@ Content-Type: application/json
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `POST` | `/api/products` | Admin | Create a product (`201`). |
-| `GET` | `/api/products?query=&category=&page=&size=` | Signed-in | Paginated products, sorted by name. |
-| `GET` | `/api/products/{id}` | Signed-in | Get one product. |
-| `GET` | `/api/products/barcode/{barcode}` | Signed-in | Find a product by barcode. |
+| `GET` | `/api/products?query=&category=&page=&size=` | Signed-in | Paginated active products, sorted by name. Archived products are excluded. |
+| `GET` | `/api/products/archived?query=&category=&page=&size=` | Admin | Paginated archived products, sorted by name. |
+| `GET` | `/api/products/{id}` | Signed-in | Get one product (archived products remain readable). |
+| `GET` | `/api/products/barcode/{barcode}` | Signed-in | Find an active product by barcode; archived products return `404`. |
 | `GET` | `/api/products/{id}/barcode-image` | Public | PNG barcode image (usable in `<img>` without a token). |
 | `PUT` | `/api/products/{id}` | Admin | Update a product. |
-| `DELETE` | `/api/products/{id}` | Admin | Delete a product (`204`). |
+| `POST` | `/api/products/{id}/archive` | Admin | Archive a product (`200`, returns the updated product). Idempotent. |
+| `POST` | `/api/products/{id}/restore` | Admin | Restore an archived product to the active catalogue (`200`, returns the updated product). Idempotent. |
+| `DELETE` | `/api/products/{id}` | Admin | Permanently delete a product with no sales history (`204`); a product referenced by sales history is archived instead (`204`). |
 
 ```json
 {
@@ -94,7 +97,11 @@ Content-Type: application/json
 
 `barcode` is generated when omitted. `sellingPrice` and `costPrice` are GST-inclusive; `costPrice`, when supplied, must be greater than zero. `taxRate` is the selling-side GST rate baked into `sellingPrice`; `purchaseTaxRate` is the independent purchase-side GST rate baked into `costPrice`. Both rates are 0–100, default to 0, and `itcEligible` defaults to false. On update (`PUT`), omitting `taxRate`, `purchaseTaxRate`, or `itcEligible` keeps the stored value. `hsnCode` is at most 8 characters.
 
-`GET /api/products` returns a `PageResponse`. `query` matches product name, barcode, or category (case-insensitive), and `category` narrows to one category (`Uncategorized` selects products with no category).
+Product responses also include `archived` (`false` for the active catalogue) and `archivedAt` (`null` until archived).
+
+`GET /api/products` returns a `PageResponse`. `query` matches product name, barcode, or category (case-insensitive), and `category` narrows to one category (`Uncategorized` selects products with no category). `GET /api/products/archived` accepts the same filters and is admin-only.
+
+Deleting a product with no sales history removes it permanently (along with any stock-adjustment logs for that product). Deleting a product referenced by `sale_items` archives it instead, preserving its row for historical invoices, returns, reports, and inventory history; archived products cannot be looked up by barcode for checkout or included in new sales. Use `POST /api/products/{id}/restore` to return it to the active catalogue.
 
 ## Inventory
 

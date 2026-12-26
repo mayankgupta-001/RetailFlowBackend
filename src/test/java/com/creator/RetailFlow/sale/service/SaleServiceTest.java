@@ -1260,6 +1260,33 @@ class SaleServiceTest {
                 .save(any(Sale.class));
     }
 
+    @Test
+    void checkoutRejectsArchivedProduct() {
+
+        Product product = product(
+                "Coffee",
+                "8900001",
+                "100.00",
+                10
+        );
+        product.setArchived(true);
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        assertThatThrownBy(() -> checkout(request(
+                1L,
+                1,
+                "0.00",
+                DiscountType.FIXED,
+                PaymentMethod.CASH
+        )))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("archived");
+
+        verifyNoSaleOrInventoryChange();
+    }
+
     private Product taxedProduct(
             String name,
             String barcode,

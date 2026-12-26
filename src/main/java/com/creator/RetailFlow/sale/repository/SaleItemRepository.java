@@ -41,4 +41,10 @@ public interface SaleItemRepository
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to
     );
+
+    /*
+     * Drives safe deletion: products referenced by any sale line
+     * (including voided sales) must be archived, never hard-deleted.
+     */
+    boolean existsByProductId(Long productId);
 }

@@ -37,9 +37,10 @@ public class ProductController {
     }
 
     /*
-     * Paginated catalogue. `query` matches name, barcode or category;
-     * `category` narrows to one category (the "Uncategorized" pseudo-
-     * category maps to products without a category).
+     * Paginated active catalogue. `query` matches name, barcode or
+     * category; `category` narrows to one category (the "Uncategorized"
+     * pseudo-category maps to products without a category). Archived
+     * products are excluded.
      */
     @GetMapping
     public PageResponse<ProductResponse> getProducts(
@@ -48,28 +49,34 @@ public class ProductController {
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size
     ) {
-
-        if (page < 0) {
-            throw new IllegalArgumentException(
-                    "'page' must not be negative"
-            );
-        }
-
-        if (size < 1 || size > 100) {
-            throw new IllegalArgumentException(
-                    "'size' must be between 1 and 100"
-            );
-        }
-
-        Pageable pageable = PageRequest.of(
-                page,
-                size,
-                Sort.by("name").ascending()
-                        .and(Sort.by("id").ascending())
-        );
-
         return PageResponse.from(
-                productService.getProducts(query, category, pageable)
+                productService.getProducts(
+                        query,
+                        category,
+                        buildPageable(page, size)
+                )
+        );
+    }
+
+    /*
+     * Admin-only archived listing, same filtering/pagination as the
+     * active catalogue. This is how archived products stay visible
+     * after deletion and can be selected for restore.
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/archived")
+    public PageResponse<ProductResponse> getArchivedProducts(
+            @RequestParam(value = "query", defaultValue = "") String query,
+            @RequestParam(value = "category", required = false) String category,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size
+    ) {
+        return PageResponse.from(
+                productService.getArchivedProducts(
+                        query,
+                        category,
+                        buildPageable(page, size)
+                )
         );
     }
 
@@ -94,6 +101,8 @@ public class ProductController {
                 .body(image);
     }
 
+    // Active products only: archived barcodes must not resolve at the
+    // checkout/POS lookup endpoint.
     @GetMapping("/barcode/{barcode}")
     public ProductResponse getProductByBarcode(
             @PathVariable String barcode
@@ -110,6 +119,34 @@ public class ProductController {
         return productService.updateProduct(id, request);
     }
 
+    /*
+     * Archives a product regardless of sales history. Idempotent: archiving
+     * an already archived product returns its current representation.
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/{id}/archive")
+    public ProductResponse archiveProduct(
+            @PathVariable Long id
+    ) {
+        return productService.archiveProduct(id);
+    }
+
+    /*
+     * Restores an archived product to the active catalogue. Idempotent:
+     * restoring an active product returns it unchanged.
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/{id}/restore")
+    public ProductResponse restoreProduct(
+            @PathVariable Long id
+    ) {
+        return productService.restoreProduct(id);
+    }
+
+    /*
+     * Deletes a product with no sales history; archives a product that
+     * has sales history so invoices/returns keep their product reference.
+     */
     @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -117,5 +154,27 @@ public class ProductController {
             @PathVariable Long id
     ) {
         productService.deleteProduct(id);
+    }
+
+    private Pageable buildPageable(int page, int size) {
+
+        if (page < 0) {
+            throw new IllegalArgumentException(
+                    "'page' must not be negative"
+            );
+        }
+
+        if (size < 1 || size > 100) {
+            throw new IllegalArgumentException(
+                    "'size' must be between 1 and 100"
+            );
+        }
+
+        return PageRequest.of(
+                page,
+                size,
+                Sort.by("name").ascending()
+                        .and(Sort.by("id").ascending())
+        );
     }
 }
