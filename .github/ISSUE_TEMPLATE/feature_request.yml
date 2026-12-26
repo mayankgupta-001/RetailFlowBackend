@@ -1,12 +1,14 @@
 name: Feature request
-description: Propose a new capability or an improvement
+description: Suggest an improvement, idea, or new feature for the backend
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Describe the problem before the solution. Check the [documentation](https://github.com/mayankgupta-001/RetailFlowBackend/tree/main/docs) and existing issues first.
+        Describe the problem before the solution. Check the [documentation](https://github.com/mayankgupta-001/RetailFlowBackend/tree/main/docs), read the [issue guidelines](https://github.com/mayankgupta-001/RetailFlowBackend/blob/main/docs/ISSUES.md), and check existing issues first.
+
+        Improvements to existing workflows and rough ideas are welcome, not just large features. If this needs new frontend UI or API changes, mention it below; frontend-only work belongs in the [RetailFlow Frontend](https://github.com/mayankgupta-001/RetailFlowFrontend) repository.
 
   - type: textarea
     id: problem
@@ -62,5 +64,5 @@ body:
       options:
         - label: I searched existing issues and pull requests.
           required: true
-        - label: This request is about the backend API, not only the frontend UI.
+        - label: I noted any API, migration, or frontend changes this feature would need.
           required: false
