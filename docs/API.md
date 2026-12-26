@@ -186,16 +186,22 @@ Idempotency-Key: 3f6c1d2e-8b4a-4c1f-9d7e-2a5b6c7d8e9f
   ],
   "discount": 25.00,
   "discountType": "FIXED",
-  "paymentMethod": "CASH"
+  "payments": [
+    { "method": "CASH", "amount": 500.00 },
+    { "method": "UPI", "amount": 300.00 },
+    { "method": "CARD", "amount": 200.00 }
+  ]
 }
 ```
 
 - `discountType` is `FIXED` or `PERCENTAGE`; the default is `FIXED`.
 - A manual `discount` must be non-negative, at most `MAX_DISCOUNT_AMOUNT`, and cannot be combined with `discountId`.
 - To apply a scheduled discount, send `"discount": 0, "discountId": 3`. The backend resolves and validates the value; the client cannot dictate it.
-- `paymentMethod` is `CASH`, `UPI`, or `CARD`.
+- `payments` accepts one or more entries, each with `method` (`CASH`, `UPI`, or `CARD`) and `amount`. Every amount must be greater than `0` with at most two decimal places, and the sum must equal the final sale total after discount and GST. Missing, empty, invalid, underpaid, or overpaid payment lists return `400`.
+- Legacy single-payment checkout is still supported: send `"paymentMethod": "CASH"` (or `UPI`/`CARD`) instead of `payments`. If both are supplied, `payments` is authoritative. Each legacy request records one payment equal to the final total; zero-total sales record no payment row.
+- Every payment entry is persisted independently in `sale_payments` with its method, amount, creation timestamp, and sale association.
 
-The response is a `SaleResponse` with `id`, `invoiceNumber`, totals, GST split, payment method, `soldBy`, `createdAt`, `voided`, return counters, and line items. Supplier cost fields (`costPrice`, `purchaseTaxRate`, `itcEligible`) are intentionally omitted here and included only in the admin sales report.
+The response is a `SaleResponse` with `id`, `invoiceNumber`, totals, GST split, `paymentMethod`, `payments`, `soldBy`, `createdAt`, `voided`, return counters, and line items. `payments` contains each stored payment's `id`, `method`, `amount`, and `createdAt` in creation order. `paymentMethod` is the legacy summary: it holds the method for single-method sales and is `null` when a sale is split across multiple methods. Supplier cost fields (`costPrice`, `purchaseTaxRate`, `itcEligible`) are intentionally omitted here and included only in the admin sales report.
 
 ### Sales report
 
@@ -204,7 +210,7 @@ GET /api/sales?from=2026-12-01T00:00:00&to=2026-12-31T23:59:59&page=0&size=50
 Authorization: Bearer <admin-token>
 ```
 
-Returns a `PageResponse` of sales. Each line includes `costPrice`, `purchaseTaxRate`, and `itcEligible` so the frontend can compute GST-aware gross profit and margin:
+Returns a `PageResponse` of sales. Each line includes `costPrice`, `purchaseTaxRate`, and `itcEligible` so the frontend can compute GST-aware gross profit and margin, and includes the full `payments` breakdown:
 
 - Revenue is the GST-exclusive taxable value (`taxableAmount` net of refunded taxable value).
 - Cost basis is ITC-aware: when `itcEligible` is true, cost is the GST-exclusive portion of the line's GST-inclusive cost at `purchaseTaxRate`; otherwise the full GST-inclusive cost is used.

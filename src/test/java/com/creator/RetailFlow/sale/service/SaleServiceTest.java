@@ -7,14 +7,17 @@ import com.creator.RetailFlow.inventory.service.InventoryService;
 import com.creator.RetailFlow.product.entity.Product;
 import com.creator.RetailFlow.product.repository.ProductRepository;
 import com.creator.RetailFlow.sale.dto.CheckoutItemRequest;
+import com.creator.RetailFlow.sale.dto.CheckoutPaymentRequest;
 import com.creator.RetailFlow.sale.dto.CheckoutRequest;
 import com.creator.RetailFlow.sale.entity.CheckoutIdempotency;
 import com.creator.RetailFlow.sale.entity.DiscountType;
 import com.creator.RetailFlow.sale.entity.PaymentMethod;
 import com.creator.RetailFlow.sale.entity.Sale;
 import com.creator.RetailFlow.sale.entity.SaleItem;
+import com.creator.RetailFlow.sale.entity.SalePayment;
 import com.creator.RetailFlow.sale.repository.CheckoutIdempotencyRepository;
 import com.creator.RetailFlow.sale.repository.SaleItemRepository;
+import com.creator.RetailFlow.sale.repository.SalePaymentRepository;
 import com.creator.RetailFlow.sale.repository.SaleRepository;
 import com.creator.RetailFlow.sale.repository.SaleReturnRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,6 +73,9 @@ class SaleServiceTest {
 
     @Mock
     private SaleReturnRepository saleReturnRepository;
+
+    @Mock
+    private SalePaymentRepository salePaymentRepository;
 
     @InjectMocks
     private SaleService saleService;
@@ -1261,6 +1267,380 @@ class SaleServiceTest {
     }
 
     @Test
+    void checkoutPersistsEachSplitPaymentAgainstTheSale() {
+
+        Product product = product(
+                "Coffee",
+                "8900001",
+                "500.00",
+                10
+        );
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        when(saleRepository.save(any(Sale.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        CheckoutRequest request = splitRequest(
+                1L,
+                2,
+                "0.00",
+                DiscountType.FIXED,
+                payment(PaymentMethod.CASH, "500.00"),
+                payment(PaymentMethod.UPI, "300.00"),
+                payment(PaymentMethod.CARD, "200.00")
+        );
+
+        Sale result = checkout(request);
+
+        assertThat(result.getTotal()).isEqualByComparingTo("1000.00");
+        assertThat(result.getPaymentMethod()).isNull();
+        assertThat(result.getPayments()).hasSize(3);
+
+        assertThat(result.getPayments())
+                .extracting(SalePayment::getPaymentMethod)
+                .containsExactly(
+                        PaymentMethod.CASH,
+                        PaymentMethod.UPI,
+                        PaymentMethod.CARD
+                );
+
+        assertThat(result.getPayments())
+                .extracting(SalePayment::getAmount)
+                .containsExactly(
+                        new BigDecimal("500.00"),
+                        new BigDecimal("300.00"),
+                        new BigDecimal("200.00")
+                );
+
+        assertThat(result.getPayments()).allSatisfy(payment -> {
+            assertThat(payment.getSale()).isSameAs(result);
+            assertThat(payment.getCreatedAt()).isNotNull();
+        });
+
+        verify(inventoryService, times(1))
+                .adjustStock(any(StockAdjustmentRequest.class));
+    }
+
+    @Test
+    void splitPaymentsAreValidatedAgainstFinalTotalAfterDiscountAndGst() {
+
+        Product product = taxedProduct(
+                "Coffee",
+                "8900001",
+                "118.00",
+                10,
+                "18",
+                "1001"
+        );
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        when(saleRepository.save(any(Sale.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        CheckoutRequest request = splitRequest(
+                1L,
+                1,
+                "18.00",
+                DiscountType.FIXED,
+                payment(PaymentMethod.CASH, "40.00"),
+                payment(PaymentMethod.UPI, "60.00")
+        );
+
+        Sale result = checkout(request);
+
+        assertThat(result.getTotal()).isEqualByComparingTo("100.00");
+        assertThat(result.getTaxableAmount())
+                .isEqualByComparingTo("84.75");
+        assertThat(result.getTaxAmount()).isEqualByComparingTo("15.25");
+        assertThat(result.getPaymentMethod()).isNull();
+        assertThat(result.getPayments()).hasSize(2);
+    }
+
+    @Test
+    void splitPaymentsRejectMissingEmptyAndInvalidEntries() {
+
+        CheckoutRequest emptyPayments = splitRequest(
+                1L,
+                1,
+                "0.00",
+                DiscountType.FIXED
+        );
+
+        assertThatThrownBy(() -> checkout(emptyPayments))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("At least one payment is required");
+
+        CheckoutRequest missingPayment = request(
+                1L,
+                1,
+                "0.00",
+                DiscountType.FIXED,
+                null
+        );
+
+        assertThatThrownBy(() -> checkout(missingPayment))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Payment method is required");
+
+        CheckoutRequest zeroAmount = splitRequest(
+                1L,
+                1,
+                "0.00",
+                DiscountType.FIXED,
+                payment(PaymentMethod.CASH, "0.00")
+        );
+
+        assertThatThrownBy(() -> checkout(zeroAmount))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Payment amount must be greater than 0");
+
+        CheckoutRequest negativeAmount = splitRequest(
+                1L,
+                1,
+                "0.00",
+                DiscountType.FIXED,
+                payment(PaymentMethod.CASH, "-10.00")
+        );
+
+        assertThatThrownBy(() -> checkout(negativeAmount))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Payment amount must be greater than 0");
+
+        CheckoutRequest nullAmount = splitRequest(
+                1L,
+                1,
+                "0.00",
+                DiscountType.FIXED,
+                new CheckoutPaymentRequest(PaymentMethod.CASH, null)
+        );
+
+        assertThatThrownBy(() -> checkout(nullAmount))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Payment amount is required");
+
+        CheckoutRequest nullMethod = splitRequest(
+                1L,
+                1,
+                "0.00",
+                DiscountType.FIXED,
+                new CheckoutPaymentRequest(null, new BigDecimal("10.00"))
+        );
+
+        assertThatThrownBy(() -> checkout(nullMethod))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Payment method is required");
+
+        CheckoutRequest tooPrecise = splitRequest(
+                1L,
+                1,
+                "0.00",
+                DiscountType.FIXED,
+                payment(PaymentMethod.CASH, "10.001")
+        );
+
+        assertThatThrownBy(() -> checkout(tooPrecise))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(
+                        "Payment amount must have at most 2 decimal places"
+                );
+
+        CheckoutRequest nullEntry = splitRequest(
+                1L,
+                1,
+                "0.00",
+                DiscountType.FIXED
+        );
+        java.util.ArrayList<CheckoutPaymentRequest> entries =
+                new java.util.ArrayList<>();
+        entries.add(null);
+        nullEntry.setPayments(entries);
+
+        assertThatThrownBy(() -> checkout(nullEntry))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Each payment entry is required");
+
+        verify(productRepository, never()).findByIdForUpdate(any());
+        verifyNoSaleOrInventoryChange();
+    }
+
+    @Test
+    void splitPaymentsRejectUnderpaymentAndOverpayment() {
+
+        Product product = product(
+                "Coffee",
+                "8900001",
+                "500.00",
+                10
+        );
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        CheckoutRequest underpaid = splitRequest(
+                1L,
+                2,
+                "0.00",
+                DiscountType.FIXED,
+                payment(PaymentMethod.CASH, "500.00"),
+                payment(PaymentMethod.UPI, "499.99")
+        );
+
+        assertThatThrownBy(() -> checkout(underpaid))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Underpayment");
+
+        verifyNoSaleOrInventoryChange();
+
+        CheckoutRequest overpaid = splitRequest(
+                1L,
+                2,
+                "0.00",
+                DiscountType.FIXED,
+                payment(PaymentMethod.CASH, "500.00"),
+                payment(PaymentMethod.CARD, "500.01")
+        );
+
+        assertThatThrownBy(() -> checkout(overpaid))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Overpayment");
+
+        verifyNoSaleOrInventoryChange();
+    }
+
+    @Test
+    void legacySinglePaymentStillRecordsOnePaymentForTheFinalTotal() {
+
+        Product product = product(
+                "Coffee",
+                "8900001",
+                "100.00",
+                10
+        );
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        when(saleRepository.save(any(Sale.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        CheckoutRequest request = request(
+                1L,
+                2,
+                "25.00",
+                DiscountType.FIXED,
+                PaymentMethod.UPI
+        );
+
+        Sale result = checkout(request);
+
+        assertThat(result.getTotal()).isEqualByComparingTo("175.00");
+        assertThat(result.getPaymentMethod()).isEqualTo(PaymentMethod.UPI);
+        assertThat(result.getPayments()).hasSize(1);
+
+        SalePayment payment = result.getPayments().get(0);
+        assertThat(payment.getPaymentMethod()).isEqualTo(PaymentMethod.UPI);
+        assertThat(payment.getAmount()).isEqualByComparingTo("175.00");
+        assertThat(payment.getSale()).isSameAs(result);
+    }
+
+    @Test
+    void splitPaymentIdempotencyReplaysWithoutDuplicatingPayments() {
+
+        Product product = product(
+                "Coffee",
+                "8900001",
+                "500.00",
+                10
+        );
+
+        when(productRepository.findByIdForUpdate(1L))
+                .thenReturn(Optional.of(product));
+
+        when(saleRepository.save(any(Sale.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        CheckoutRequest request = splitRequest(
+                1L,
+                2,
+                "0.00",
+                DiscountType.FIXED,
+                payment(PaymentMethod.CASH, "500.00"),
+                payment(PaymentMethod.UPI, "300.00"),
+                payment(PaymentMethod.CARD, "200.00")
+        );
+
+        Sale first = saleService.checkout(
+                request,
+                "priya",
+                "split-key"
+        );
+
+        ArgumentCaptor<CheckoutIdempotency> captor =
+                ArgumentCaptor.forClass(CheckoutIdempotency.class);
+
+        verify(checkoutIdempotencyRepository)
+                .saveAndFlush(captor.capture());
+
+        when(checkoutIdempotencyRepository.findById("split-key"))
+                .thenReturn(Optional.of(captor.getValue()));
+
+        when(saleRepository.findWithItemsById(any()))
+                .thenReturn(Optional.of(first));
+
+        // Same payments in a different order are the same checkout.
+        CheckoutRequest reordered = splitRequest(
+                1L,
+                2,
+                "0.00",
+                DiscountType.FIXED,
+                payment(PaymentMethod.CARD, "200.00"),
+                payment(PaymentMethod.UPI, "300.00"),
+                payment(PaymentMethod.CASH, "500.00")
+        );
+
+        Sale replayed = saleService.checkout(
+                reordered,
+                "priya",
+                "split-key"
+        );
+
+        assertThat(replayed).isSameAs(first);
+        assertThat(first.getPayments()).hasSize(3);
+
+        verify(inventoryService, times(1))
+                .adjustStock(any(StockAdjustmentRequest.class));
+        verify(saleRepository, times(1))
+                .save(any(Sale.class));
+
+        // Reusing the key with a different payment split is rejected.
+        CheckoutRequest alteredSplit = splitRequest(
+                1L,
+                2,
+                "0.00",
+                DiscountType.FIXED,
+                payment(PaymentMethod.CASH, "600.00"),
+                payment(PaymentMethod.UPI, "400.00")
+        );
+
+        assertThatThrownBy(() -> saleService.checkout(
+                alteredSplit,
+                "priya",
+                "split-key"
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("different checkout");
+
+        verify(inventoryService, times(1))
+                .adjustStock(any(StockAdjustmentRequest.class));
+        verify(saleRepository, times(1))
+                .save(any(Sale.class));
+    }
+
+    @Test
     void checkoutRejectsArchivedProduct() {
 
         Product product = product(
@@ -1363,6 +1743,37 @@ class SaleServiceTest {
         );
         request.setDiscountType(discountType);
         request.setPaymentMethod(paymentMethod);
+
+        return request;
+    }
+
+    private CheckoutPaymentRequest payment(
+            PaymentMethod method,
+            String amount
+    ) {
+        return new CheckoutPaymentRequest(
+                method,
+                new BigDecimal(amount)
+        );
+    }
+
+    private CheckoutRequest splitRequest(
+            Long productId,
+            int quantity,
+            String discount,
+            DiscountType discountType,
+            CheckoutPaymentRequest... payments
+    ) {
+
+        CheckoutRequest request = request(
+                productId,
+                quantity,
+                discount,
+                discountType,
+                null
+        );
+
+        request.setPayments(List.of(payments));
 
         return request;
     }

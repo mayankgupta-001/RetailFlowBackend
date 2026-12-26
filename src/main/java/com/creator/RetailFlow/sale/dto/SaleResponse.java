@@ -24,6 +24,7 @@ public class SaleResponse {
     private BigDecimal refundedCgstAmount;
     private BigDecimal refundedSgstAmount;
     private PaymentMethod paymentMethod;
+    private List<SalePaymentResponse> payments;
     private String soldBy;
     private LocalDateTime createdAt;
     private List<SaleItemResponse> items;
@@ -162,6 +163,14 @@ public class SaleResponse {
 
     public void setPaymentMethod(PaymentMethod paymentMethod) {
         this.paymentMethod = paymentMethod;
+    }
+
+    public List<SalePaymentResponse> getPayments() {
+        return payments;
+    }
+
+    public void setPayments(List<SalePaymentResponse> payments) {
+        this.payments = payments;
     }
 
     public String getSoldBy() {
