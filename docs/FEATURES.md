@@ -15,7 +15,7 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 | Read discounts and store settings | Yes | Yes |
 | Checkout, look up/reprint invoices, create return requests, list returns for an invoice | Yes | Yes |
 | View a product's inventory history | Yes | Yes |
-| Create, edit, and delete products | No | Yes |
+| Create, edit, delete, archive, restore, and list archived products | No | Yes |
 | Adjust stock | No | Yes |
 | Create, edit, enable/disable, and delete scheduled discounts | No | Yes |
 | List and create user accounts | No | Yes |
@@ -24,8 +24,10 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 
 ## Products and barcodes
 
-- Admins create, update, and delete products. Any signed-in user can list, search, get by ID, or look up by barcode (`GET /api/products/barcode/{barcode}`).
-- `GET /api/products` is paginated (default 20, `size` 1-100) and sorted by name. `query` matches name, barcode, or category case-insensitively. `category=Uncategorized` selects products with no category.
+- Admins create, update, delete, archive, and restore products. Any signed-in user can list the active catalogue, get by ID (archived products stay readable), or look up an active product by barcode (`GET /api/products/barcode/{barcode}`). The archived listing (`GET /api/products/archived`) is admin-only.
+- `GET /api/products` is paginated (default 20, `size` 1-100) and sorted by name. `query` matches name, barcode, or category case-insensitively. `category=Uncategorized` selects products with no category. Archived products are excluded; `GET /api/products/archived` uses the same filters and pagination.
+- Deleting a product with no sales history permanently removes it and any stock-adjustment logs that would block the foreign key. Deleting a product referenced by `sale_items` archives it instead (`archived=true`, `archivedAt` set): its row is kept so historical invoices, returns, reports, and inventory history keep working. Archived products are excluded from the active catalogue, barcode lookup, and new checkouts, and can be restored with `POST /api/products/{id}/restore`. `POST /api/products/{id}/archive` archives explicitly; both actions are admin-only and idempotent.
+- Product responses include `archived` and `archivedAt`.
 - Prices are GST-inclusive. `sellingPrice` carries the selling-side `taxRate`; optional `costPrice` carries an independent purchase-side `purchaseTaxRate` and `itcEligible` flag. Both rates are 0-100 and default to 0; `hsnCode` is at most 8 characters.
 - On product update, omitting `taxRate`, `purchaseTaxRate`, or `itcEligible` keeps the stored value. `barcode` is generated when omitted on create.
 - `GET /api/products/{id}/barcode-image` returns a PNG barcode generated with ZXing and is public so it can be used directly in an `<img>` tag.
@@ -47,7 +49,7 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 - `POST /api/sales/checkout` creates a sale, deducts stock, writes inventory logs, and issues an invoice in one transaction.
 - Request fields: `items` (`productId` and `quantity`), `paymentMethod` (`CASH`, `UPI`, `CARD`), optional manual `discount` with `discountType` (`FIXED` default, or `PERCENTAGE`), or optional scheduled `discountId`.
 - Manual and scheduled discounts are mutually exclusive. A manual discount must be non-negative and at most `MAX_DISCOUNT_AMOUNT` (default `5000.00`). A percentage cannot exceed 100%, and the discount cannot exceed the subtotal. For a scheduled discount, send `"discount": 0` and `"discountId": <id>`.
-- Products are locked in ascending product-ID order and stock is validated inside the transaction, so concurrent checkouts cannot oversell.
+- Products are locked in ascending product-ID order and stock is validated inside the transaction, so concurrent checkouts cannot oversell. Archived products are rejected and cannot be added to a new sale, even when referenced directly by product ID.
 - Prices are tax-inclusive. Per line, the backend splits the taxable value, tax, CGST, and SGST at the line's snapshot selling GST rate and rounds to paise. Sale lines snapshot product name, barcode, price, cost, purchase tax rate, ITC eligibility, selling tax rate, and HSN; later product edits never rewrite an issued invoice.
 - Invoice numbers are consecutive per Indian financial year (April 1 to March 31) in the form `INV-<FY>-<serial>` (e.g. `INV-26-27-0001`), using a locked singleton counter so concurrent checkouts cannot share a serial. Existing documents are never renumbered.
 - An optional `Idempotency-Key` header (1-64 characters) makes checkout retries safe. The same key with the same payload returns the original sale; reusing it with a different payload is rejected with `400`.

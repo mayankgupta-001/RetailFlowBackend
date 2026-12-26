@@ -208,6 +208,15 @@ public class SaleService {
                             "Product not found with id: " + productId
                     ));
 
+            // Archived products stay in the database for historical
+            // invoices/returns, but can never be part of a new sale.
+            if (product.isArchived()) {
+                throw new IllegalArgumentException(
+                        "Product is archived and cannot be sold: "
+                                + product.getName()
+                );
+            }
+
             int quantity = quantityByProductId.get(productId);
             int availableStock = product.getStock();
 

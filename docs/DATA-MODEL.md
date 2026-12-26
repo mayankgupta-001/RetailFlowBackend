@@ -7,7 +7,7 @@ PostgreSQL is the production database. Flyway owns the schema; Hibernate runs wi
 - **Money** is `NUMERIC(12,2)` in rupees.
 - **Snapshots over joins** — issued invoices copy product name, barcode, price, cost, purchase GST rate, ITC eligibility, selling tax rate, and HSN. Later product edits never rewrite history.
 - **Audit rows plus cached counters** — `sale_returns` / `sale_return_items` are the return audit trail; counters on `sales` and `sale_items` are a read cache so invoice reads and reports stay net of refunds.
-- **Forward-only migrations** - an applied migration is never edited; schema changes are new `V20__...sql` files.
+- **Forward-only migrations** - an applied migration is never edited; schema changes are new `V<n>__...sql` files.
 - **Local time zone** — each connection runs `SET TIME ZONE 'Asia/Kolkata'`, so `TIMESTAMP` columns and report windows use IST.
 
 ## Relationships
@@ -29,7 +29,7 @@ checkout_idempotency 1 ─── 1 sales
 invoice_counter, credit_note_counter (singleton rows)
 ```
 
-`sales → sale_items` and `sale_returns → sale_return_items` cascade on delete. `sale_items` and `sale_return_items` reference products/sales without cascade so history cannot silently disappear.
+`sales → sale_items` and `sale_returns → sale_return_items` cascade on delete. `sale_items` and `sale_return_items` reference products/sales without cascade so history cannot silently disappear. Products with sales history are archived rather than deleted; products with no sales history can be hard-deleted after their `inventory_logs` rows are removed.
 
 ## Tables
 
@@ -58,6 +58,8 @@ invoice_counter, credit_note_counter (singleton rows)
 | `purchase_tax_rate` | Purchase-side GST rate baked into `cost_price`, `NUMERIC(5,2)`, 0–100, default 0. Independent of `tax_rate`. |
 | `itc_eligible` | Boolean, default false. When true, purchase GST is recoverable and margin reporting uses the GST-exclusive cost basis. |
 | `hsn_code` | Up to 8 characters. |
+| `archived` | Boolean, default false. Archived products are excluded from the active catalogue, barcode checkout lookup, and new sales, but stay in the database for historical references. |
+| `archived_at` | Timestamp when archived; null while active. |
 | `created_at`, `updated_at` | Timestamps. |
 
 ### `inventory_logs`
@@ -204,6 +206,7 @@ Both tables are seeded with the current financial year, so the first document af
 | V18 | `credit_note_counter` table and financial-year seed |
 | V19 | Original demo control table (reverted feature; file kept so already-migrated databases validate) |
 | V20 | Drop orphaned `demo_control`; purchase-side GST rate and ITC eligibility on products and sale-item snapshots |
+| V21 | Product archiving columns (`archived`, `archived_at`) and index; existing products default to active |
 
 Migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why tests use Hibernate-generated H2 schemas instead of running Flyway.
 

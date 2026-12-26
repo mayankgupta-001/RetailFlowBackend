@@ -18,6 +18,8 @@ public class ProductResponse {
     private String hsnCode;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private boolean archived;
+    private LocalDateTime archivedAt;
 
     public ProductResponse(
             Long id,
@@ -33,7 +35,9 @@ public class ProductResponse {
             boolean itcEligible,
             String hsnCode,
             LocalDateTime createdAt,
-            LocalDateTime updatedAt
+            LocalDateTime updatedAt,
+            boolean archived,
+            LocalDateTime archivedAt
     ) {
         this.id = id;
         this.name = name;
@@ -49,6 +53,8 @@ public class ProductResponse {
         this.hsnCode = hsnCode;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.archived = archived;
+        this.archivedAt = archivedAt;
     }
 
     public Long getId() {
@@ -105,5 +111,13 @@ public class ProductResponse {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public boolean isArchived() {
+        return archived;
+    }
+
+    public LocalDateTime getArchivedAt() {
+        return archivedAt;
     }
 }

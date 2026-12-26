@@ -50,6 +50,14 @@ public class Product {
     @Column(name = "hsn_code", length = 8)
     private String hsnCode;
 
+    // Issue #41: products referenced by sales history are archived instead
+    // of deleted so invoices and returns keep their product reference.
+    @Column(nullable = false)
+    private boolean archived = false;
+
+    @Column(name = "archived_at")
+    private LocalDateTime archivedAt;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
@@ -109,6 +117,14 @@ public class Product {
         return hsnCode;
     }
 
+    public boolean isArchived() {
+        return archived;
+    }
+
+    public LocalDateTime getArchivedAt() {
+        return archivedAt;
+    }
+
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
@@ -161,6 +177,14 @@ public class Product {
 
     public void setHsnCode(String hsnCode) {
         this.hsnCode = hsnCode;
+    }
+
+    public void setArchived(boolean archived) {
+        this.archived = archived;
+    }
+
+    public void setArchivedAt(LocalDateTime archivedAt) {
+        this.archivedAt = archivedAt;
     }
 
     public void setCreatedAt(LocalDateTime createdAt) {

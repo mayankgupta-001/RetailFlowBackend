@@ -1,6 +1,7 @@
 package com.creator.RetailFlow.product.service;
 
 import com.creator.RetailFlow.exception.ResourceNotFoundException;
+import com.creator.RetailFlow.inventory.repository.InventoryLogRepository;
 import com.creator.RetailFlow.product.dto.CreateProductRequest;
 import com.creator.RetailFlow.product.dto.ProductResponse;
 import com.creator.RetailFlow.product.dto.UpdateProductRequest;
@@ -8,6 +9,9 @@ import com.creator.RetailFlow.product.entity.Product;
 import com.creator.RetailFlow.product.repository.ProductRepository;
 import com.creator.RetailFlow.product.util.BarcodeGenerator;
 import com.creator.RetailFlow.product.util.BarcodeImageGenerator;
+import com.creator.RetailFlow.sale.repository.SaleItemRepository;
+
+import jakarta.transaction.Transactional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -23,9 +27,17 @@ public class ProductService {
     private static final int MAX_BARCODE_GENERATION_ATTEMPTS = 5;
 
     private final ProductRepository productRepository;
+    private final SaleItemRepository saleItemRepository;
+    private final InventoryLogRepository inventoryLogRepository;
 
-    public ProductService(ProductRepository productRepository) {
+    public ProductService(
+            ProductRepository productRepository,
+            SaleItemRepository saleItemRepository,
+            InventoryLogRepository inventoryLogRepository
+    ) {
         this.productRepository = productRepository;
+        this.saleItemRepository = saleItemRepository;
+        this.inventoryLogRepository = inventoryLogRepository;
     }
 
     public ProductResponse createProduct(CreateProductRequest request) {
@@ -59,6 +71,8 @@ public class ProductService {
         );
         product.setItcEligible(Boolean.TRUE.equals(request.getItcEligible()));
         product.setHsnCode(normalizeHsnCode(request.getHsnCode()));
+        product.setArchived(false);
+        product.setArchivedAt(null);
 
         product.setCreatedAt(LocalDateTime.now());
         product.setUpdatedAt(LocalDateTime.now());
@@ -102,6 +116,38 @@ public class ProductService {
             String category,
             Pageable pageable
     ) {
+        return getProductsByArchiveState(
+                query,
+                category,
+                false,
+                pageable
+        );
+    }
+
+    /*
+     * Admin-only listing of disconnected products. Archived rows are
+     * hidden from the active catalogue above but remain viewable and
+     * restorable here.
+     */
+    public Page<ProductResponse> getArchivedProducts(
+            String query,
+            String category,
+            Pageable pageable
+    ) {
+        return getProductsByArchiveState(
+                query,
+                category,
+                true,
+                pageable
+        );
+    }
+
+    private Page<ProductResponse> getProductsByArchiveState(
+            String query,
+            String category,
+            boolean archived,
+            Pageable pageable
+    ) {
 
         String normalizedQuery = query == null ? "" : query.trim();
         String normalizedCategory = category == null ? "" : category.trim();
@@ -109,23 +155,41 @@ public class ProductService {
         Page<Product> products;
 
         if (!normalizedQuery.isEmpty()) {
-            products = productRepository
-                    .findByNameContainingIgnoreCaseOrBarcodeContainingIgnoreCaseOrCategoryContainingIgnoreCase(
+            products = archived
+                    ? productRepository.searchArchived(
                             normalizedQuery,
-                            normalizedQuery,
+                            pageable
+                    )
+                    : productRepository.searchActive(
                             normalizedQuery,
                             pageable
                     );
         } else if (!normalizedCategory.isEmpty()
                 && !"All".equalsIgnoreCase(normalizedCategory)) {
-            products = "Uncategorized".equalsIgnoreCase(normalizedCategory)
-                    ? productRepository.findUncategorized(pageable)
-                    : productRepository.findByCategoryIgnoreCase(
-                            normalizedCategory,
-                            pageable
-                    );
+            boolean uncategorized =
+                    "Uncategorized".equalsIgnoreCase(normalizedCategory);
+
+            if (uncategorized) {
+                products = archived
+                        ? productRepository.findUncategorizedArchived(pageable)
+                        : productRepository.findUncategorizedActive(pageable);
+            } else {
+                products = archived
+                        ? productRepository
+                                .findByArchivedTrueAndCategoryIgnoreCase(
+                                        normalizedCategory,
+                                        pageable
+                                )
+                        : productRepository
+                                .findByArchivedFalseAndCategoryIgnoreCase(
+                                        normalizedCategory,
+                                        pageable
+                                );
+            }
         } else {
-            products = productRepository.findAll(pageable);
+            products = archived
+                    ? productRepository.findByArchivedTrue(pageable)
+                    : productRepository.findByArchivedFalse(pageable);
         }
 
         return products.map(this::mapToResponse);
@@ -143,9 +207,15 @@ public class ProductService {
         return mapToResponse(product);
     }
 
+    /*
+     * Barcode lookup is the checkout/POS entry point, so archived
+     * products must not resolve here. Archived rows stay readable via
+     * getProductById and the admin archived listing.
+     */
     public ProductResponse getProductByBarcode(String barcode) {
 
-        Product product = productRepository.findByBarcode(barcode)
+        Product product = productRepository
+                .findByBarcodeAndArchivedFalse(barcode)
                 .orElseThrow(() ->
                         new ResourceNotFoundException(
                                 "Product not found with barcode: " + barcode
@@ -199,16 +269,84 @@ public class ProductService {
         return mapToResponse(updatedProduct);
     }
 
+    /*
+     * Safe delete (issue #41). A product referenced by sale_items cannot
+     * be removed without breaking historical invoices, returns and
+     * reports, so it is archived instead. Products with no sales history
+     * are permanently deleted, along with any stock-adjustment logs that
+     * would otherwise fail the inventory_logs foreign key.
+     *
+     * The product row is locked so a concurrent checkout either commits
+     * its sale item first (making this an archive) or sees the archived
+     * state after the lock and refuses the sale.
+     */
+    @Transactional
     public void deleteProduct(Long id) {
 
-        Product product = productRepository.findById(id)
+        Product product = productRepository.findByIdForUpdate(id)
                 .orElseThrow(() ->
                         new ResourceNotFoundException(
                                 "Product not found with id: " + id
                         )
                 );
 
+        if (saleItemRepository.existsByProductId(id)) {
+            archiveLockedProduct(product);
+            return;
+        }
+
+        inventoryLogRepository.deleteByProductId(id);
         productRepository.delete(product);
+    }
+
+    @Transactional
+    public ProductResponse archiveProduct(Long id) {
+
+        Product product = productRepository.findByIdForUpdate(id)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Product not found with id: " + id
+                        )
+                );
+
+        archiveLockedProduct(product);
+
+        return mapToResponse(product);
+    }
+
+    @Transactional
+    public ProductResponse restoreProduct(Long id) {
+
+        Product product = productRepository.findByIdForUpdate(id)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Product not found with id: " + id
+                        )
+                );
+
+        if (product.isArchived()) {
+            product.setArchived(false);
+            product.setArchivedAt(null);
+            product.setUpdatedAt(LocalDateTime.now());
+            product = productRepository.save(product);
+        }
+
+        return mapToResponse(product);
+    }
+
+    private void archiveLockedProduct(Product product) {
+
+        if (product.isArchived()) {
+            return;
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+
+        product.setArchived(true);
+        product.setArchivedAt(now);
+        product.setUpdatedAt(now);
+
+        productRepository.save(product);
     }
 
     private ProductResponse mapToResponse(Product product) {
@@ -227,7 +365,9 @@ public class ProductService {
                 product.isItcEligible(),
                 product.getHsnCode(),
                 product.getCreatedAt(),
-                product.getUpdatedAt()
+                product.getUpdatedAt(),
+                product.isArchived(),
+                product.getArchivedAt()
         );
     }
 
