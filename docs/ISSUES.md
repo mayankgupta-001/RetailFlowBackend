@@ -21,20 +21,20 @@ Anyone is welcome to open an issue - whether you found a bug, want to improve an
 
 ## Reporting a bug
 
-A good bug report lets someone else reproduce the problem without asking follow-up questions. Include:
+At a minimum, include a clear title plus what happened and what you expected. Add the details below when you have them; the supporting details are optional:
 
 - **Title**: a short summary, for example `Checkout rejects a valid scheduled discount` or `Approved damaged return subtracts stock`.
 - **What happened** and **what you expected to happen**.
-- **Steps to reproduce, when available**: the exact sequence of requests or actions, or a minimal example. Include:
+- **Steps to reproduce** (optional): the exact sequence of requests or actions, or a minimal example. Include:
   - HTTP method and endpoint/path, e.g. `POST /api/sales/checkout`.
   - Role used (`ADMIN` or `CASHIER`) and whether the request carried an `Idempotency-Key`.
   - Relevant request body or query parameters, with secrets and personal data replaced.
   - The observed HTTP status and JSON error response, plus whether it reproduces consistently.
   - For data problems, the smallest useful state (for example the product pricing/GST fields, sale or return status, or query window) needed to trigger it.
-- **Environment**: commit SHA/version, Java version, database and version (for example PostgreSQL 16 via Docker Compose, or the H2 test setup), operating system, and deployment target if known.
-- **Frequency**: always, intermittently, only after a restart/upgrade, or only under concurrent requests. Mention if you suspect a timing or concurrency issue.
-- **Evidence**: relevant logs, stack traces, or failing test output. For tests, include the command run (for example `./mvnw test` on Windows `.\mvnw.cmd test`) and which test failed.
-- **Scope**: one bug per issue.
+- **Environment** (optional): commit SHA/version, Java version, database and version (for example PostgreSQL 16 via Docker Compose, or the H2 test setup), operating system, and deployment target if known.
+- **Frequency** (optional): always, intermittently, only after a restart/upgrade, or only under concurrent requests. Mention if you suspect a timing or concurrency issue.
+- **Evidence** (optional): relevant logs, stack traces, or failing test output. For tests, include the command run (for example `./mvnw test` on Windows `.\mvnw.cmd test`) and which test failed.
+- **Scope** (optional): note which endpoints, roles, or workflows are affected or any related issues. One bug per issue is preferred when practical.
 
 ### Database and migration problems
 
@@ -74,7 +74,7 @@ Maintainers may refine, split, postpone, or decline ideas depending on scope and
 
 - [ ] I searched existing issues and pull requests.
 - [ ] I picked the bug report or feature request template.
-- [ ] I described the endpoint, request/response, role, and environment (for bugs).
+- [ ] I included any helpful details I had, such as steps to reproduce, endpoint, environment, frequency, scope, or evidence.
 - [ ] I noted any API, migration, or frontend changes the idea needs.
 - [ ] I removed tokens, passwords, database credentials, and personal data.
 - [ ] I checked whether this belongs to the backend, frontend, or security policy.
