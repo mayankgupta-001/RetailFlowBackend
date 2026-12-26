@@ -9,14 +9,18 @@ import com.creator.RetailFlow.inventory.service.InventoryService;
 import com.creator.RetailFlow.product.entity.Product;
 import com.creator.RetailFlow.product.repository.ProductRepository;
 import com.creator.RetailFlow.sale.dto.CheckoutItemRequest;
+import com.creator.RetailFlow.sale.dto.CheckoutPaymentRequest;
 import com.creator.RetailFlow.sale.dto.CheckoutRequest;
 import com.creator.RetailFlow.sale.entity.CheckoutIdempotency;
 import com.creator.RetailFlow.sale.entity.DiscountType;
+import com.creator.RetailFlow.sale.entity.PaymentMethod;
 import com.creator.RetailFlow.sale.entity.Sale;
 import com.creator.RetailFlow.sale.entity.SaleItem;
+import com.creator.RetailFlow.sale.entity.SalePayment;
 import com.creator.RetailFlow.sale.entity.SaleReturnStatus;
 import com.creator.RetailFlow.sale.repository.CheckoutIdempotencyRepository;
 import com.creator.RetailFlow.sale.repository.SaleItemRepository;
+import com.creator.RetailFlow.sale.repository.SalePaymentRepository;
 import com.creator.RetailFlow.sale.repository.SaleRepository;
 import com.creator.RetailFlow.sale.repository.SaleReturnRepository;
 import com.creator.RetailFlow.tax.GstCalculator;
@@ -32,17 +36,23 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 @Service
 public class SaleService {
+
+    private static final BigDecimal MAX_PAYMENT_AMOUNT =
+            new BigDecimal("9999999999.99");
 
     private final SaleRepository saleRepository;
     private final SaleItemRepository saleItemRepository;
@@ -52,6 +62,7 @@ public class SaleService {
     private final InvoiceNumberGenerator invoiceNumberGenerator;
     private final CheckoutIdempotencyRepository checkoutIdempotencyRepository;
     private final SaleReturnRepository saleReturnRepository;
+    private final SalePaymentRepository salePaymentRepository;
 
     @Value("${discount.max-amount:5000.00}")
     private BigDecimal maxDiscountAmount = new BigDecimal("5000.00");
@@ -64,7 +75,8 @@ public class SaleService {
             DiscountService discountService,
             InvoiceNumberGenerator invoiceNumberGenerator,
             CheckoutIdempotencyRepository checkoutIdempotencyRepository,
-            SaleReturnRepository saleReturnRepository
+            SaleReturnRepository saleReturnRepository,
+            SalePaymentRepository salePaymentRepository
     ) {
         this.saleRepository = saleRepository;
         this.saleItemRepository = saleItemRepository;
@@ -74,6 +86,7 @@ public class SaleService {
         this.invoiceNumberGenerator = invoiceNumberGenerator;
         this.checkoutIdempotencyRepository = checkoutIdempotencyRepository;
         this.saleReturnRepository = saleReturnRepository;
+        this.salePaymentRepository = salePaymentRepository;
     }
 
     @Transactional
@@ -100,7 +113,9 @@ public class SaleService {
             );
         }
 
-        if (request.getPaymentMethod() == null) {
+        if (request.getPayments() != null) {
+            validatePaymentEntries(request.getPayments());
+        } else if (request.getPaymentMethod() == null) {
             throw new IllegalArgumentException(
                     "Payment method is required"
             );
@@ -282,6 +297,26 @@ public class SaleService {
                         .toList()
         );
 
+        BigDecimal total = subtotal.subtract(discount);
+
+        /*
+         * Resolve and validate payments against the final total before
+         * Pass 2 touches stock. Underpayment, overpayment or invalid
+         * entries therefore leave inventory and sales untouched.
+         */
+        PaymentResolution paymentResolution =
+                resolvePayments(request, sale, total);
+
+        sale.setSubtotal(subtotal);
+        sale.setDiscount(discount);
+        sale.setTotal(total);
+        sale.setTaxableAmount(taxBreakdown.taxableAmount());
+        sale.setTaxAmount(taxBreakdown.taxAmount());
+        sale.setCgstAmount(taxBreakdown.cgstAmount());
+        sale.setSgstAmount(taxBreakdown.sgstAmount());
+        sale.setPaymentMethod(paymentResolution.summaryMethod());
+        sale.setSoldBy(soldBy);
+
         /*
          * Pass 2:
          * Everything has been validated.
@@ -338,15 +373,7 @@ public class SaleService {
             inventoryService.adjustStock(adjustment);
         }
 
-        sale.setSubtotal(subtotal);
-        sale.setDiscount(discount);
-        sale.setTotal(subtotal.subtract(discount));
-        sale.setTaxableAmount(taxBreakdown.taxableAmount());
-        sale.setTaxAmount(taxBreakdown.taxAmount());
-        sale.setCgstAmount(taxBreakdown.cgstAmount());
-        sale.setSgstAmount(taxBreakdown.sgstAmount());
-        sale.setPaymentMethod(request.getPaymentMethod());
-        sale.setSoldBy(soldBy);
+        sale.getPayments().addAll(paymentResolution.payments());
 
         Sale saved = saleRepository.save(sale);
 
@@ -375,6 +402,7 @@ public class SaleService {
      * that won has committed, so return its sale. Runs outside the
      * rolled-back transaction because the controller is not transactional.
      */
+    @Transactional
     public Optional<Sale> findIdempotentReplay(
             String idempotencyKey,
             CheckoutRequest request,
@@ -395,17 +423,22 @@ public class SaleService {
             );
         }
 
-        return saleRepository.findWithItemsById(record.getSale().getId())
+        Sale sale = saleRepository.findWithItemsById(record.getSale().getId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Sale not found for the replayed checkout"
                 ));
+
+        // The controller maps the response after this transaction closes.
+        sale.getPayments().size();
+
+        return sale;
     }
 
     /*
      * Deterministic fingerprint of everything that changes what is sold:
-     * the cashier, the aggregated lines, the discount and the payment
-     * method. The same cart retried hashes identically; an edited cart
-     * does not, so it cannot silently reuse a sale.
+     * the cashier, the aggregated lines, the discount and the payments.
+     * The same cart retried hashes identically; an edited cart or altered
+     * payment split does not, so it cannot silently reuse a sale.
      */
     private String requestHash(
             CheckoutRequest request,
@@ -444,9 +477,29 @@ public class SaleService {
                 .append("|discountId=")
                 .append(request.getDiscountId() == null
                         ? ""
-                        : request.getDiscountId())
-                .append("|payment=")
-                .append(request.getPaymentMethod());
+                        : request.getDiscountId());
+
+        if (request.getPayments() != null) {
+            canonical.append("|payments=");
+
+            // Sort the payment entries so the same split submitted in a
+            // different order still replays the original sale.
+            request.getPayments().stream()
+                    .map(payment -> payment.getMethod()
+                            + ":"
+                            + (payment.getAmount() == null
+                                    ? ""
+                                    : payment.getAmount()
+                                            .stripTrailingZeros()
+                                            .toPlainString()))
+                    .sorted()
+                    .forEach(payment -> canonical
+                            .append(payment)
+                            .append(','));
+        } else {
+            canonical.append("|payment=")
+                    .append(request.getPaymentMethod());
+        }
 
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -463,6 +516,134 @@ public class SaleService {
                     exception
             );
         }
+    }
+
+    private void validatePaymentEntries(
+            List<CheckoutPaymentRequest> payments
+    ) {
+        if (payments == null || payments.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "At least one payment is required"
+            );
+        }
+
+        for (CheckoutPaymentRequest payment : payments) {
+            if (payment == null) {
+                throw new IllegalArgumentException(
+                        "Each payment entry is required"
+                );
+            }
+
+            if (payment.getMethod() == null) {
+                throw new IllegalArgumentException(
+                        "Payment method is required"
+                );
+            }
+
+            BigDecimal amount = payment.getAmount();
+
+            if (amount == null) {
+                throw new IllegalArgumentException(
+                        "Payment amount is required"
+                );
+            }
+
+            if (amount.signum() <= 0) {
+                throw new IllegalArgumentException(
+                        "Payment amount must be greater than 0"
+                );
+            }
+
+            if (amount.scale() > 2) {
+                throw new IllegalArgumentException(
+                        "Payment amount must have at most 2 decimal places"
+                );
+            }
+
+            if (amount.compareTo(MAX_PAYMENT_AMOUNT) > 0) {
+                throw new IllegalArgumentException(
+                        "Payment amount is too large"
+                );
+            }
+        }
+    }
+
+    private PaymentResolution resolvePayments(
+            CheckoutRequest request,
+            Sale sale,
+            BigDecimal total
+    ) {
+        List<SalePayment> payments = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
+
+        if (request.getPayments() != null) {
+            BigDecimal paidTotal = BigDecimal.ZERO;
+            Set<PaymentMethod> methods = new LinkedHashSet<>();
+
+            for (CheckoutPaymentRequest entry : request.getPayments()) {
+                paidTotal = paidTotal.add(entry.getAmount());
+                methods.add(entry.getMethod());
+            }
+
+            if (paidTotal.compareTo(total) < 0) {
+                throw new IllegalArgumentException(
+                        "Underpayment: payments total "
+                                + paidTotal.toPlainString()
+                                + " but sale total is "
+                                + total.toPlainString()
+                );
+            }
+
+            if (paidTotal.compareTo(total) > 0) {
+                throw new IllegalArgumentException(
+                        "Overpayment: payments total "
+                                + paidTotal.toPlainString()
+                                + " but sale total is "
+                                + total.toPlainString()
+                );
+            }
+
+            for (CheckoutPaymentRequest entry : request.getPayments()) {
+                SalePayment payment = new SalePayment();
+                payment.setSale(sale);
+                payment.setPaymentMethod(entry.getMethod());
+                payment.setAmount(
+                        entry.getAmount().setScale(
+                                2,
+                                RoundingMode.UNNECESSARY
+                        )
+                );
+                payment.setCreatedAt(now);
+                payments.add(payment);
+            }
+
+            PaymentMethod summaryMethod = methods.size() == 1
+                    ? methods.iterator().next()
+                    : null;
+
+            return new PaymentResolution(payments, summaryMethod);
+        }
+
+        /*
+         * Legacy single-payment request: no amount was supplied, so the
+         * whole final total is attributed to the requested method. A
+         * zero-total sale (100% discount) has no money movement and
+         * therefore no payment row.
+         */
+        PaymentMethod method = request.getPaymentMethod();
+
+        if (total.signum() > 0) {
+            SalePayment payment = new SalePayment();
+            payment.setSale(sale);
+            payment.setPaymentMethod(method);
+            payment.setAmount(
+                    total.setScale(2, RoundingMode.UNNECESSARY)
+            );
+            payment.setCreatedAt(now);
+            payments.add(payment);
+        }
+
+        return new PaymentResolution(payments, method);
     }
 
     private BigDecimal calculateDiscount(
@@ -546,25 +727,33 @@ public class SaleService {
 
     public Sale getById(Long id) {
 
-        return saleRepository.findWithItemsById(id)
+        Sale sale = saleRepository.findWithItemsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Sale not found with id: " + id
                 ));
+
+        loadPayments(sale);
+
+        return sale;
     }
 
     public Sale getByInvoiceNumber(String invoiceNumber) {
 
-        return saleRepository.findByInvoiceNumber(invoiceNumber)
+        Sale sale = saleRepository.findByInvoiceNumber(invoiceNumber)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Sale not found with invoice number: "
                                 + invoiceNumber
                 ));
+
+        loadPayments(sale);
+
+        return sale;
     }
 
     // Paginated report listing. Pages the sales in the database, then
-    // loads every item of the page with ONE extra query, so the whole
-    // request costs 2 queries regardless of page size (instead of one
-    // query per sale, the classic N+1).
+    // loads every item (and payment) of the page with two extra queries,
+    // so the whole request costs 3 queries regardless of page size
+    // (instead of one query per sale, the classic N+1).
     public Page<Sale> getSalesBetween(
             LocalDateTime start,
             LocalDateTime end,
@@ -584,6 +773,7 @@ public class SaleService {
         );
 
         loadItemsForPage(page.getContent());
+        loadPaymentsForPage(page.getContent());
 
         return page;
     }
@@ -614,6 +804,41 @@ public class SaleService {
         }
     }
 
+    private void loadPayments(Sale sale) {
+
+        List<SalePayment> payments = salePaymentRepository
+                .findBySaleIdOrderByIdAsc(sale.getId());
+
+        sale.setPayments(payments == null ? List.of() : payments);
+    }
+
+    private void loadPaymentsForPage(List<Sale> sales) {
+
+        if (sales.isEmpty()) {
+            return;
+        }
+
+        List<SalePayment> loaded = salePaymentRepository
+                .findBySaleInOrderByIdAsc(sales);
+
+        Map<Long, List<SalePayment>> paymentsBySaleId = (loaded == null
+                ? List.<SalePayment>of()
+                : loaded)
+                .stream()
+                .collect(Collectors.groupingBy(
+                        payment -> payment.getSale().getId()
+                ));
+
+        for (Sale sale : sales) {
+            sale.setPayments(
+                    paymentsBySaleId.getOrDefault(
+                            sale.getId(),
+                            List.of()
+                    )
+            );
+        }
+    }
+
     // Used by the Invoices page so any logged-in user
     // (including cashiers) can find a past invoice to reprint.
     // Capped at 20 results.
@@ -623,10 +848,14 @@ public class SaleService {
                 ? ""
                 : query.trim();
 
-        return saleRepository
+        List<Sale> sales = saleRepository
                 .findTop20ByInvoiceNumberContainingIgnoreCaseOrderByCreatedAtDesc(
                         text
                 );
+
+        loadPaymentsForPage(sales);
+
+        return sales;
     }
 
     @Transactional
@@ -688,6 +917,17 @@ public class SaleService {
         }
 
         sale.setVoided(true);
+
+        // Initialise the payment collection while the session is open so
+        // the controller can map the void response after commit.
+        sale.getPayments().size();
+
         return saleRepository.save(sale);
+    }
+
+    private record PaymentResolution(
+            List<SalePayment> payments,
+            PaymentMethod summaryMethod
+    ) {
     }
 }

@@ -3,6 +3,7 @@ package com.creator.RetailFlow.sale.controller;
 import com.creator.RetailFlow.common.dto.PageResponse;
 import com.creator.RetailFlow.sale.dto.CheckoutRequest;
 import com.creator.RetailFlow.sale.dto.SaleItemResponse;
+import com.creator.RetailFlow.sale.dto.SalePaymentResponse;
 import com.creator.RetailFlow.sale.dto.SaleResponse;
 import com.creator.RetailFlow.sale.entity.Sale;
 import com.creator.RetailFlow.sale.service.SaleService;
@@ -192,6 +193,27 @@ public class SaleController {
         response.setRefundedCgstAmount(sale.getRefundedCgstAmount());
         response.setRefundedSgstAmount(sale.getRefundedSgstAmount());
         response.setPaymentMethod(sale.getPaymentMethod());
+
+        List<SalePaymentResponse> paymentResponses = sale.getPayments() == null
+                ? List.of()
+                : sale.getPayments()
+                        .stream()
+                        .map(payment -> {
+                            SalePaymentResponse paymentResponse =
+                                    new SalePaymentResponse();
+                            paymentResponse.setId(payment.getId());
+                            paymentResponse.setMethod(
+                                    payment.getPaymentMethod()
+                            );
+                            paymentResponse.setAmount(payment.getAmount());
+                            paymentResponse.setCreatedAt(
+                                    payment.getCreatedAt()
+                            );
+                            return paymentResponse;
+                        })
+                        .toList();
+
+        response.setPayments(paymentResponses);
         response.setSoldBy(sale.getSoldBy());
         response.setCreatedAt(sale.getCreatedAt());
         response.setVoided(sale.isVoided());

@@ -18,10 +18,10 @@ app_users (standalone)
 products 1 ─── * inventory_logs
     │
     └────── 1 ─── * sale_items * ─── 1 sales
-                         │
-                         └────── * sale_return_items * ─── 1 sale_returns
-                                                              │
-                                                              └── 1 sales
+                                      │
+                                      ├── * sale_payments
+                                      │
+                                      └── * sale_returns ─── * sale_return_items
 
 discounts (standalone, referenced by checkout request)
 store_settings (single row in practice)
@@ -29,7 +29,7 @@ checkout_idempotency 1 ─── 1 sales
 invoice_counter, credit_note_counter (singleton rows)
 ```
 
-`sales → sale_items` and `sale_returns → sale_return_items` cascade on delete. `sale_items` and `sale_return_items` reference products/sales without cascade so history cannot silently disappear. Products with sales history are archived rather than deleted; products with no sales history can be hard-deleted after their `inventory_logs` rows are removed.
+`sales → sale_items`, `sales → sale_payments`, and `sale_returns → sale_return_items` cascade on delete. `sale_items`, `sale_payments`, and `sale_return_items` are append-only history: sale items and payments snapshot the issued sale and are never rewritten, while `sale_items` and `sale_return_items` reference products/sales without cascade so history cannot silently disappear. Products with sales history are archived rather than deleted; products with no sales history can be hard-deleted after their `inventory_logs` rows are removed.
 
 ## Tables
 
@@ -83,7 +83,7 @@ invoice_counter, credit_note_counter (singleton rows)
 | `id` | `BIGSERIAL` primary key. |
 | `invoice_number` | Unique; `INV-<FY>-<serial>`. |
 | `subtotal`, `discount`, `total` | Non-negative amounts. |
-| `payment_method` | `CASH`, `UPI`, or `CARD`. |
+| `payment_method` | Legacy summary, nullable. `CASH`, `UPI`, or `CARD` for single-method sales; `null` when the sale is split across multiple methods. The complete breakdown lives in `sale_payments`. |
 | `created_at` | Timestamp. |
 | `voided` | Defaults to false. |
 | `sold_by` | Username snapshot; nullable for pre-attribution sales (backfilled in V13 when an admin exists). |
@@ -108,6 +108,18 @@ invoice_counter, credit_note_counter (singleton rows)
 | `returned_quantity`, `pending_return_quantity`, `restocked_quantity` | Return counters. |
 | `refunded_amount`, `refunded_taxable_amount`, `refunded_tax_amount`, `refunded_cgst_amount`, `refunded_sgst_amount` | Approved refunds. |
 | `pending_refund_amount`, `pending_taxable_amount`, `pending_tax_amount`, `pending_cgst_amount`, `pending_sgst_amount` | Reservations held by pending returns. |
+
+### `sale_payments`
+
+| Column | Notes |
+|---|---|
+| `id` | `BIGSERIAL` primary key. |
+| `sale_id` | FK to `sales`, cascades on delete; indexed. |
+| `payment_method` | `CASH`, `UPI`, or `CARD` (`CHECK`). |
+| `amount` | `NUMERIC(12,2)`, greater than 0 (`CHECK`). |
+| `created_at` | Timestamp. |
+
+One row per payment applied to a sale. A split-payment checkout records multiple rows whose amounts sum to the final sale total after discount and GST. Legacy single-payment sales have one row equal to the total; zero-total legacy sales have none. V22 backfilled one row per historical sale with `total > 0`.
 
 ### `sale_returns`
 
@@ -207,6 +219,7 @@ Both tables are seeded with the current financial year, so the first document af
 | V19 | Original demo control table (reverted feature; file kept so already-migrated databases validate) |
 | V20 | Drop orphaned `demo_control`; purchase-side GST rate and ITC eligibility on products and sale-item snapshots |
 | V21 | Product archiving columns (`archived`, `archived_at`) and index; existing products default to active |
+| V22 | `sale_payments` table and index; backfills historical payments from `sales` and makes `sales.payment_method` nullable |
 
 Migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why tests use Hibernate-generated H2 schemas instead of running Flyway.
 
@@ -214,7 +227,7 @@ Migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is w
 
 - Unique: `products.barcode`, `sales.invoice_number`, `sale_returns.return_number`, `sale_returns.credit_note_number`, `app_users.username`, `checkout_idempotency.sale_id`, and non-null `sale_returns.idempotency_key`.
 - Non-negative checks on prices, totals, refunds, stock, counters, and discount values.
-- Positive checks on sale/return quantities.
+- Positive checks on sale/return quantities and `sale_payments.amount`; `sale_payments.payment_method` is limited to `CASH`/`UPI`/`CARD`.
 - `discounts.end_at >= start_at`.
 - `role` limited to `ADMIN`/`CASHIER`.
 - Singleton counters: `id = 1`.

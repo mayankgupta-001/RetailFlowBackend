@@ -40,8 +40,20 @@ public class CheckoutRequest {
      */
     private Long discountId;
 
-    @NotNull(message = "Payment method is required")
+    /*
+     * Legacy single-payment field: kept for backward compatibility with
+     * existing clients. When payments is omitted, the backend records a
+     * single payment for this method equal to the final sale total.
+     */
     private PaymentMethod paymentMethod;
+
+    /*
+     * Split payments (issue #39). When present, this is authoritative:
+     * every entry must have a supported method and a positive amount,
+     * and the amounts must sum exactly to the final sale total.
+     */
+    @Valid
+    private List<CheckoutPaymentRequest> payments;
 
     public List<CheckoutItemRequest> getItems() {
         return items;
@@ -81,5 +93,13 @@ public class CheckoutRequest {
 
     public void setPaymentMethod(PaymentMethod paymentMethod) {
         this.paymentMethod = paymentMethod;
+    }
+
+    public List<CheckoutPaymentRequest> getPayments() {
+        return payments;
+    }
+
+    public void setPayments(List<CheckoutPaymentRequest> payments) {
+        this.payments = payments;
     }
 }

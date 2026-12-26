@@ -71,8 +71,13 @@ public class Sale {
     @Column(name = "refunded_sgst_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal refundedSgstAmount = BigDecimal.ZERO;
 
+    /*
+     * Legacy summary field. Single-method sales keep their method here;
+     * a sale split across multiple methods has null, while the complete
+     * breakdown always lives in payments.
+     */
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = true)
     private PaymentMethod paymentMethod;
 
     /*
@@ -87,12 +92,21 @@ public class Sale {
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    /*
+     * Issued sale lines and payment rows are append-only snapshots, so
+     * they cascade on persist but deliberately have no orphan removal.
+     */
     @OneToMany(
             mappedBy = "sale",
-            cascade = CascadeType.ALL,
-            orphanRemoval = true
+            cascade = CascadeType.ALL
     )
     private List<SaleItem> items = new ArrayList<>();
+
+    @OneToMany(
+            mappedBy = "sale",
+            cascade = CascadeType.ALL
+    )
+    private List<SalePayment> payments = new ArrayList<>();
 
     @PrePersist
     public void prePersist() {
@@ -201,6 +215,14 @@ public class Sale {
 
     public void setItems(List<SaleItem> items) {
         this.items = items;
+    }
+
+    public List<SalePayment> getPayments() {
+        return payments;
+    }
+
+    public void setPayments(List<SalePayment> payments) {
+        this.payments = payments;
     }
 
     public boolean isVoided() {
