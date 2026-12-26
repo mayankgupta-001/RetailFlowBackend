@@ -7,7 +7,7 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 - `POST /api/auth/login` exchanges a username and password for a signed JWT, valid for 24 hours. Send it as `Authorization: Bearer <token>` on later requests.
 - Public endpoints are login, product barcode images (`GET /api/products/{id}/barcode-image`, loaded by browser `<img>` tags), and `/error`. Every other request requires a valid token.
 - Roles are `ADMIN` and `CASHIER`. Route guards and hidden buttons in the frontend are not a security boundary; the backend enforces every role rule.
-- On first start, an `ADMIN` account is seeded from `ADMIN_USERNAME` / `ADMIN_PASSWORD` if that username does not already exist. Later accounts are created with `POST /api/auth/register` (admin only). `GET /api/users` lists accounts without password hashes.
+- On first start, an `ADMIN` account is seeded from `ADMIN_USERNAME` / `ADMIN_PASSWORD` if that username does not already exist. Later accounts are created with `POST /api/auth/register` (admin only). `GET /api/users` lists accounts without password hashes, and `PUT /api/users/{id}` updates an account's username, role, and optionally its password (blank/omitted keeps the existing hash; non-blank passwords must be at least 6 characters). The last remaining `ADMIN` cannot be demoted, and password hashes are never returned.
 
 | Capability | CASHIER | ADMIN |
 |---|---|---|
@@ -18,7 +18,7 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 | Create, edit, and delete products | No | Yes |
 | Adjust stock | No | Yes |
 | Create, edit, enable/disable, and delete scheduled discounts | No | Yes |
-| List and create user accounts | No | Yes |
+| List, create, and update user accounts | No | Yes |
 | Update store settings | No | Yes |
 | View sales report, void sales, manage the returns queue, view/export return reports | No | Yes |
 
