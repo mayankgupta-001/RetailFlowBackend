@@ -63,6 +63,21 @@ Content-Type: application/json
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `GET` | `/api/users` | Admin | List accounts, admins first. Never returns password hashes. |
+| `PUT` | `/api/users/{id}` | Admin | Update an account's username, role, and optionally password. Returns the updated account without password hashes. |
+
+### Update a user
+
+```json
+{
+  "username": "priya",
+  "role": "CASHIER",
+  "password": "new-secret"
+}
+```
+
+`username` and `role` are required. `password` is optional: omit it, send `null`, or send a blank string to keep the existing password hash. A non-blank password must be at least 6 characters and is encoded with BCrypt.
+
+The response is a `UserResponse` (`id`, `username`, `role`) and never includes the password or password hash. Duplicate usernames, invalid roles, and short passwords return `400`; an unknown user ID returns `404`. The last remaining `ADMIN` cannot be demoted to `CASHIER` (`400`), so account management cannot be locked out.
 
 ## Products
 
