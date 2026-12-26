@@ -14,6 +14,8 @@ Spring Boot REST API for a retail point-of-sale and inventory system: products a
 - **Accounts and security** — stateless JWT authentication with `ADMIN` and `CASHIER` roles, plus admin-only management endpoints.
 - **Store settings and barcodes** — editable shop identity/GSTIN, ZXing barcode generation, and barcode lookup.
 
+See [docs/FEATURES.md](docs/FEATURES.md) for the feature guide by workflow, roles, access, and API behavior.
+
 ## Tech stack
 
 | Area | Choice |
@@ -53,12 +55,18 @@ The API listens on `http://localhost:8080` by default. On first start Flyway cre
 | Guide | What it covers |
 |---|---|
 | [Setup](docs/SETUP.md) | Prerequisites, environment variables, database, running, tests, troubleshooting |
+| [Features](docs/FEATURES.md) | Feature guide by workflow, roles, access, and API behavior |
 | [API reference](docs/API.md) | Authentication, conventions, every endpoint, request/response examples |
 | [Architecture](docs/ARCHITECTURE.md) | Packages, request flow, transactions, locking, numbering, returns, reporting |
 | [Data model](docs/DATA-MODEL.md) | Tables, relationships, invariants, Flyway migration history |
 | [Operations](docs/OPERATIONS.md) | Builds, Docker, deployment checklist, backups, upgrades |
+| [Issue guidelines](docs/ISSUES.md) | How to report a bug, suggest an improvement, or share an idea |
 | [Contributing](CONTRIBUTING.md) | Branch and commit conventions, tests, pull requests |
 | [Security policy](SECURITY.md) | How to report a vulnerability |
+| [Code of Conduct](CODE_OF_CONDUCT.md) | Community expectations |
+| [License](LICENSE) | MIT license terms |
+
+Issue forms and the pull request template live in `.github/`.
 
 ## Project layout
 
@@ -81,6 +89,12 @@ src/main/java/com/creator/RetailFlow/
 ```
 
 The suite runs on H2 in PostgreSQL compatibility mode and needs no external database. GitHub Actions runs the same suite on every pull request.
+
+## Issues and ideas
+
+Anyone can open an issue - whether you hit a bug, want to improve an existing workflow, or have an idea for something new. Read the [issue guidelines](docs/ISSUES.md) first, then open an issue with the [bug report](https://github.com/mayankgupta-001/RetailFlowBackend/issues/new?template=bug_report.yml) or [feature request](https://github.com/mayankgupta-001/RetailFlowBackend/issues/new?template=feature_request.yml) template.
+
+If you are not sure whether a problem belongs to the backend or frontend, open it here and describe what you saw. For security vulnerabilities, do not open a public issue - follow [SECURITY.md](SECURITY.md).
 
 ## License
 

@@ -6,3 +6,9 @@ contact_links:
   - name: Setup, API, and operations docs
     url: https://github.com/mayankgupta-001/RetailFlowBackend/tree/main/docs
     about: Check the guides before opening an issue.
+  - name: Issue guidelines
+    url: https://github.com/mayankgupta-001/RetailFlowBackend/blob/main/docs/ISSUES.md
+    about: What to include when reporting a bug, suggesting an improvement, or sharing an idea.
+  - name: Frontend issues
+    url: https://github.com/mayankgupta-001/RetailFlowFrontend/issues
+    about: Report UI, browser, or frontend-only problems in the frontend repository.
