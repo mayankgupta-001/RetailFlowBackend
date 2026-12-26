@@ -25,7 +25,7 @@ A good bug report lets someone else reproduce the problem without asking follow-
 
 - **Title**: a short summary, for example `Checkout rejects a valid scheduled discount` or `Approved damaged return subtracts stock`.
 - **What happened** and **what you expected to happen**.
-- **Steps to reproduce**: the exact sequence of requests or actions, or a minimal example. Include:
+- **Steps to reproduce, when available**: the exact sequence of requests or actions, or a minimal example. Include:
   - HTTP method and endpoint/path, e.g. `POST /api/sales/checkout`.
   - Role used (`ADMIN` or `CASHIER`) and whether the request carried an `Idempotency-Key`.
   - Relevant request body or query parameters, with secrets and personal data replaced.

@@ -23,13 +23,13 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
-      description: List the exact requests or UI steps.
+      description: Optional. List the exact requests or UI steps if you have a reliable sequence.
       placeholder: |
         1. POST /api/auth/login with ...
         2. POST /api/sales/checkout with ...
         3. Observe ...
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: expected
