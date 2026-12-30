@@ -73,6 +73,7 @@ Issue forms and the pull request template live in `.github/`.
 ```text
 src/main/java/com/creator/RetailFlow/
 ├── auth/        accounts, JWT filter, admin seeding
+├── business/    businesses, stores, store memberships
 ├── config/      security and CORS configuration
 ├── product/     products, barcodes, barcode images
 ├── inventory/   stock adjustments and history

@@ -29,6 +29,7 @@ com.creator.RetailFlow
 │   ├── filter/   JwtAuthenticationFilter
 │   └── service/  JwtService
 ├── config/       SecurityConfig (CORS, filter chain)
+├── business/     businesses, stores, store memberships (multi-store foundation)
 ├── product/      products, barcode lookup, barcode images (ZXing)
 ├── inventory/    stock adjustments, transaction history
 ├── discount/     scheduled discounts
@@ -170,7 +171,8 @@ The admin sales report exposes per-line cost, purchase GST rate, and ITC eligibi
 - `JwtAuthenticationFilter` authenticates every request that carries a bearer token.
 - Coarse rules live in `SecurityConfig` (HTTP layer), fine-grained rules use `@PreAuthorize` (method layer).
 - Public paths: `POST /api/auth/login`, `GET /api/products/*/barcode-image` (used by `<img>` tags), and `/error`.
-- Passwords are BCrypt hashes. The first admin is seeded once from `ADMIN_USERNAME` / `ADMIN_PASSWORD`; an existing account is never overwritten.
+- Passwords are BCrypt hashes. The first admin is seeded once from `ADMIN_USERNAME` / `ADMIN_PASSWORD`; an existing account is never overwritten. If the migrated default business/store exist, the seeded admin is linked as their owner/member.
+- Store memberships and roles (`BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, `STOCKER`) are modeled in the database foundation; request-level store authorization still follows in the multi-store authorization issue.
 - CORS allows exact origins from `FRONTEND_URL`, plus optional wildcard patterns for preview deployments. Trailing slashes and blank entries are normalized away.
 
 ## Concurrency and consistency
@@ -187,7 +189,7 @@ The admin sales report exposes per-line cost, purchase GST rate, and ITC eligibi
 
 ## Testing strategy
 
-Unit and slice tests run on H2 in PostgreSQL mode with `ddl-auto=create-drop`. They cover checkout validation, GST math, invoice/credit-note numbering, discount rules, returns approval/refund logic, report aggregation, repository locking queries, and controller security. Flyway migrations are validated by running the application against real PostgreSQL.
+Unit and slice tests run on H2 in PostgreSQL mode with `ddl-auto=create-drop`. They cover checkout validation, GST math, invoice/credit-note numbering, discount rules, returns approval/refund logic, report aggregation, repository locking queries, multi-store foundation repositories, and controller security. The V23 multi-store migration is also executed on H2 against a simulated legacy schema; the full Flyway chain is validated against real PostgreSQL.
 
 ## Notable trade-offs
 
