@@ -13,7 +13,8 @@ PostgreSQL is the production database. Flyway owns the schema; Hibernate runs wi
 ## Relationships
 
 ```text
-app_users (standalone)
+app_users 0..1 ─── * businesses (owner_user_id)
+app_users 1 ─── * store_memberships * ─── 1 stores * ─── 1 businesses
 
 products 1 ─── * inventory_logs
     │
@@ -24,12 +25,14 @@ products 1 ─── * inventory_logs
                                       └── * sale_returns ─── * sale_return_items
 
 discounts (standalone, referenced by checkout request)
-store_settings (single row in practice)
+store_settings (legacy single-store identity; copied into the default store by V23)
 checkout_idempotency 1 ─── 1 sales
 invoice_counter, credit_note_counter (singleton rows)
 ```
 
 `sales → sale_items`, `sales → sale_payments`, and `sale_returns → sale_return_items` cascade on delete. `sale_items`, `sale_payments`, and `sale_return_items` are append-only history: sale items and payments snapshot the issued sale and are never rewritten, while `sale_items` and `sale_return_items` reference products/sales without cascade so history cannot silently disappear. Products with sales history are archived rather than deleted; products with no sales history can be hard-deleted after their `inventory_logs` rows are removed.
+
+`businesses → stores → store_memberships` is the multi-store foundation (V23). Store-scoped associations on products, inventory, sales, returns, and settings are added by follow-up migrations, so those legacy tables remain untouched for now.
 
 ## Tables
 
@@ -41,6 +44,41 @@ invoice_counter, credit_note_counter (singleton rows)
 | `username` | Unique, required. |
 | `password_hash` | BCrypt hash. |
 | `role` | `ADMIN` or `CASHIER` (`CHECK`). |
+
+### `businesses`
+
+| Column | Notes |
+|---|---|
+| `id` | `BIGSERIAL` primary key. |
+| `name` | Required; non-blank (`CHECK`). |
+| `owner_user_id` | Optional FK to `app_users`; indexed. The first existing `ADMIN` owns the default business after V23. Nullable for fresh databases until `AdminSeeder` links the seeded admin. |
+| `created_at`, `updated_at` | Timestamps. |
+
+### `stores`
+
+| Column | Notes |
+|---|---|
+| `id` | `BIGSERIAL` primary key. |
+| `business_id` | Required FK to `businesses`. One business can own multiple stores. |
+| `name` | Required; non-blank (`CHECK`). |
+| `code` | Required, up to 50 characters, non-blank (`CHECK`); unique within a business via `UNIQUE (business_id, code)`. |
+| `address`, `phone` | Optional store contact details. |
+| `active` | Defaults to true; deactivating preserves historical data. |
+| `created_at`, `updated_at` | Timestamps. |
+
+V23 creates a default business and store from the first `store_settings` row. The store code is `DEFAULT`; the existing shop name, address, and phone are copied.
+
+### `store_memberships`
+
+| Column | Notes |
+|---|---|
+| `id` | `BIGSERIAL` primary key. |
+| `user_id` | Required FK to `app_users`, cascades on user delete. |
+| `store_id` | Required FK to `stores`, cascades on store delete; indexed. |
+| `role` | `BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, or `STOCKER` (`CHECK`). |
+| `created_at`, `updated_at` | Timestamps. |
+
+A user has at most one membership per store via `UNIQUE (user_id, store_id)`, while the same user can hold different roles at different stores. Existing accounts are migrated onto the default store: `ADMIN` becomes `BUSINESS_OWNER`, `CASHIER` becomes `CASHIER`. Account-level legacy `app_users.role` stays unchanged until authentication moves to store context.
 
 ### `products`
 
@@ -220,16 +258,18 @@ Both tables are seeded with the current financial year, so the first document af
 | V20 | Drop orphaned `demo_control`; purchase-side GST rate and ITC eligibility on products and sale-item snapshots |
 | V21 | Product archiving columns (`archived`, `archived_at`) and index; existing products default to active |
 | V22 | `sale_payments` table and index; backfills historical payments from `sales` and makes `sales.payment_method` nullable |
+| V23 | `businesses`, `stores`, and `store_memberships` tables with constraints/indexes; seeds a default business/store and migrates existing users into default-store memberships |
 
-Migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why tests use Hibernate-generated H2 schemas instead of running Flyway.
+Older migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why most tests use Hibernate-generated H2 schemas instead of running Flyway. `MultiStoreMigrationTest` baselines H2 at V22 and runs the actual V23 script against a legacy schema to guard its data migration and constraints.
 
 ## Invariants enforced by the database
 
-- Unique: `products.barcode`, `sales.invoice_number`, `sale_returns.return_number`, `sale_returns.credit_note_number`, `app_users.username`, `checkout_idempotency.sale_id`, and non-null `sale_returns.idempotency_key`.
+- Unique: `products.barcode`, `sales.invoice_number`, `sale_returns.return_number`, `sale_returns.credit_note_number`, `app_users.username`, `checkout_idempotency.sale_id`, non-null `sale_returns.idempotency_key`, `stores (business_id, code)`, and `store_memberships (user_id, store_id)`.
 - Non-negative checks on prices, totals, refunds, stock, counters, and discount values.
+- Non-blank checks on business, store name, and store code.
 - Positive checks on sale/return quantities and `sale_payments.amount`; `sale_payments.payment_method` is limited to `CASH`/`UPI`/`CARD`.
 - `discounts.end_at >= start_at`.
-- `role` limited to `ADMIN`/`CASHIER`.
+- `app_users.role` limited to `ADMIN`/`CASHIER`; `store_memberships.role` limited to `BUSINESS_OWNER`/`STORE_ADMIN`/`CASHIER`/`STOCKER`.
 - Singleton counters: `id = 1`.
 
 Business rules that need more context — stock availability, over-return prevention, void guards, refund math — live in the service layer and are covered by tests.
