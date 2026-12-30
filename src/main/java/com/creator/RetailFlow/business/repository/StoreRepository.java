@@ -19,4 +19,10 @@ public interface StoreRepository extends JpaRepository<Store, Long> {
     Optional<Store> findFirstByBusiness_IdOrderByIdAsc(Long businessId);
 
     boolean existsByBusiness_IdAndCode(Long businessId, String code);
+
+    boolean existsByBusiness_IdAndCodeAndIdNot(
+            Long businessId,
+            String code,
+            Long id
+    );
 }

@@ -10,5 +10,7 @@ public interface BusinessRepository extends JpaRepository<Business, Long> {
 
     List<Business> findByOwner_IdOrderByNameAsc(Long ownerId);
 
+    Optional<Business> findFirstByOwner_IdOrderByIdAsc(Long ownerId);
+
     Optional<Business> findFirstByOrderByIdAsc();
 }
