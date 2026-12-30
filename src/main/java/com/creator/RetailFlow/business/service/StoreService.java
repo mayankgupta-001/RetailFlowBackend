@@ -204,7 +204,9 @@ public class StoreService {
                     && STORE_CODE_UNIQUE_CONSTRAINT.equalsIgnoreCase(
                             violation.getConstraintName()
                     )) {
-                return true;
+                return hasUniqueViolationSqlStateOrUnavailable(
+                        violation.getSQLException()
+                );
             }
 
             if (current instanceof SQLException sqlException
@@ -221,6 +223,20 @@ public class StoreService {
         }
 
         return false;
+    }
+
+    private boolean hasUniqueViolationSqlStateOrUnavailable(
+            SQLException sqlException
+    ) {
+
+        if (sqlException == null) {
+            return true;
+        }
+
+        String sqlState = sqlException.getSQLState();
+
+        return sqlState == null
+                || UNIQUE_VIOLATION_SQL_STATE.equals(sqlState);
     }
 
     private boolean messageContainsStoreCodeConstraint(String message) {

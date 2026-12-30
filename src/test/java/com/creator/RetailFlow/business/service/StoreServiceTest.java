@@ -119,6 +119,59 @@ class StoreServiceTest {
     }
 
     @Test
+    void translatesStoreCodeConstraintViolationWhenSqlStateIsUnavailable() {
+
+        stubOwnerAndBusiness();
+        when(storeRepository.existsByBusiness_IdAndCode(10L, "MAIN"))
+                .thenReturn(false);
+        when(storeRepository.saveAndFlush(any(Store.class)))
+                .thenThrow(integrityFailure(
+                        new ConstraintViolationException(
+                                "could not execute statement",
+                                new SQLException(
+                                        "duplicate key value violates unique "
+                                                + "constraint",
+                                        (String) null
+                                ),
+                                "uq_stores_business_code"
+                        )
+                ));
+
+        assertThatThrownBy(() -> storeService.create(
+                createRequest("Main Store", "MAIN")
+        ))
+                .isInstanceOf(DuplicateStoreCodeException.class)
+                .hasMessage(
+                        "Store code already exists in this business: MAIN"
+                );
+    }
+
+    @Test
+    void rethrowsStoreCodeConstraintViolationWithNonUniqueSqlState() {
+
+        stubOwnerAndBusiness();
+        when(storeRepository.existsByBusiness_IdAndCode(10L, "MAIN"))
+                .thenReturn(false);
+
+        DataIntegrityViolationException failure = integrityFailure(
+                new ConstraintViolationException(
+                        "could not execute statement",
+                        new SQLException(
+                                "check constraint violated",
+                                "23514"
+                        ),
+                        "uq_stores_business_code"
+                )
+        );
+        when(storeRepository.saveAndFlush(any(Store.class)))
+                .thenThrow(failure);
+
+        assertThatThrownBy(() -> storeService.create(
+                createRequest("Main Store", "MAIN")
+        )).isSameAs(failure);
+    }
+
+    @Test
     void rethrowsUnrelatedHibernateConstraintViolationUnchanged() {
 
         stubOwnerAndBusiness();
