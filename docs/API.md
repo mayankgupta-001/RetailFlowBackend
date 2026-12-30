@@ -79,6 +79,29 @@ Content-Type: application/json
 
 The response is a `UserResponse` (`id`, `username`, `role`) and never includes the password or password hash. Duplicate usernames, invalid roles, and short passwords return `400`; an unknown user ID returns `404`. The last remaining `ADMIN` cannot be demoted to `CASHIER` (`400`), so account management cannot be locked out.
 
+## Stores
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `POST` | `/api/stores` | Business owner | Create a store (`201`). |
+| `GET` | `/api/stores` | Business owner | List stores in the caller's business, including deactivated stores, sorted by name. |
+| `GET` | `/api/stores/{id}` | Business owner | Get one store in the caller's business. |
+| `PUT` | `/api/stores/{id}` | Business owner | Update a store's name, code, address, and phone. |
+| `PATCH` | `/api/stores/{id}/status` | Business owner | Activate/deactivate with `{ "active": false }`. |
+
+```json
+{
+  "name": "Main Store",
+  "code": "MAIN",
+  "address": "12 Main Street, Kolkata",
+  "phone": "9876543210"
+}
+```
+
+`name` (at most 255 characters) and `code` (at most 50 characters) are required. Inputs are trimmed, store codes are uppercased, and codes must be unique within the owner's business; another business can reuse the same code. `phone`, when present, must be 5-20 characters containing digits, spaces, `+`, `-`, or parentheses. Duplicate codes return `409` and validation failures return `400`.
+
+Responses include `id`, `name`, `code`, `address`, `phone`, `active`, `createdAt`, and `updatedAt`. Store management is restricted to the owner of the business that owns the store: signed-in users without an owned business receive `403`, and stores belonging to another business return `404` so their existence is not disclosed. Deactivating a store only sets `active=false`; the store and its history are preserved and it can be reactivated. If an account owns more than one business, this API currently scopes to the first business by ID until business context selection is introduced by later multi-store work.
+
 ## Products
 
 | Method | Endpoint | Access | Description |
