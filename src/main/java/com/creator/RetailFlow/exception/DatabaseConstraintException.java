@@ -20,7 +20,7 @@ public class DatabaseConstraintException extends RuntimeException {
                         constraintName == null ? "" : constraintName.trim()
                 ) && "23505".equals(sqlState);
             }
-            cur.getCause();
+            cur = cur.getCause();
         }
         return false;
     }

@@ -3,10 +3,12 @@ package com.creator.RetailFlow.business.controller;
 import com.creator.RetailFlow.auth.entity.Role;
 import com.creator.RetailFlow.auth.entity.User;
 import com.creator.RetailFlow.auth.repository.UserRepository;
+import com.creator.RetailFlow.business.dto.CreateStoreRequest;
 import com.creator.RetailFlow.business.entity.Business;
 import com.creator.RetailFlow.business.entity.Store;
 import com.creator.RetailFlow.business.repository.BusinessRepository;
 import com.creator.RetailFlow.business.repository.StoreRepository;
+import com.creator.RetailFlow.business.service.StoreService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,12 +18,17 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -55,6 +62,9 @@ class StoreManagementIntegrationTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private StoreService storeService;
 
     @Test
     void ownerCanCreateListRetrieveAndUpdateOwnStores() throws Exception {
@@ -627,6 +637,96 @@ class StoreManagementIntegrationTest {
         assertThat(unchanged.getName()).isEqualTo("Valid Store");
         assertThat(unchanged.getCode()).isEqualTo("VALID");
         assertThat(unchanged.isActive()).isTrue();
+    }
+
+    @Test
+    void shouldRejectCodeExceedingLimitAfterNormalization()
+            throws Exception {
+
+        User owner = createUser("store-owner-unicode", Role.ADMIN);
+        Business business = createBusiness("Unicode Retail", owner);
+
+        String code = "ß".repeat(50);
+
+        mockMvc.perform(post("/api/stores")
+                        .with(user("store-owner-unicode").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {
+                                "name": "Unicode Store",
+                                "code": "%s"
+                            }
+                            """.formatted(code)))
+                .andExpect(status().isBadRequest());
+
+        assertThat(storeRepository.findByBusiness_IdOrderByNameAsc(
+                business.getId()
+        )).isEmpty();
+    }
+
+    @Test
+    void shouldAcceptCodeWithExactly50NormalizedCharacters()
+            throws Exception {
+
+        User owner = createUser("store-owner-boundary", Role.ADMIN);
+        Business business = createBusiness("Boundary Retail", owner);
+
+        String code = "ß".repeat(25);
+        String expectedCode = "SS".repeat(25);
+
+        mockMvc.perform(post("/api/stores")
+                        .with(user("store-owner-boundary").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {
+                                "name": "Boundary Store",
+                                "code": "%s"
+                            }
+                            """.formatted(code)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value(expectedCode));
+
+        assertThat(storeRepository.findByBusiness_IdAndCode(
+                business.getId(),
+                expectedCode
+        )).isPresent();
+    }
+
+    @Test
+    void shouldRejectCodeExceedingLimitAfterNormalizationDuringUpdate()
+            throws Exception {
+
+        User owner = createUser("store-owner-update-unicode", Role.ADMIN);
+        Business business = createBusiness("Update Unicode Retail", owner);
+
+        Store store = createStore(
+                business,
+                "Unicode Store",
+                "ORIGINAL",
+                "PQR Street",
+                "9876543210",
+                true
+        );
+
+        String code = "ß".repeat(50);
+
+        mockMvc.perform(put("/api/stores/{id}", store.getId())
+                        .with(user("store-owner-update-unicode").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {
+                                "name": "Updated Store",
+                                "code": "%s",
+                                "address": "New Street",
+                                "phone": "9876543210"
+                            }
+                            """.formatted(code)))
+                .andExpect(status().isBadRequest());
+
+        Store unchanged = reloadStore(store.getId());
+
+        assertThat(unchanged.getCode()).isEqualTo("ORIGINAL");
+        assertThat(unchanged.getName()).isEqualTo("Unicode Store");
     }
 
     private User createUser(String username, Role role) {
