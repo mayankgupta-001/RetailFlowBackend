@@ -8,15 +8,19 @@ import com.creator.RetailFlow.business.entity.Business;
 import com.creator.RetailFlow.business.entity.Store;
 import com.creator.RetailFlow.business.repository.BusinessRepository;
 import com.creator.RetailFlow.business.repository.StoreRepository;
+import com.creator.RetailFlow.exception.DatabaseConstraintException;
 import com.creator.RetailFlow.exception.DuplicateStoreCodeException;
 import com.creator.RetailFlow.exception.ResourceNotFoundException;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Locale;
@@ -168,10 +172,13 @@ public class StoreService {
         try {
             return storeRepository.saveAndFlush(store);
         } catch (DataIntegrityViolationException exception) {
-            throw new DuplicateStoreCodeException(
-                    "Store code already exists in this business: "
-                            + store.getCode()
-            );
+            if(DatabaseConstraintException.isStoreCodeUniqueConstraintViolation(exception)){
+                throw new DuplicateStoreCodeException(
+                        "Store code already exists in this business: "
+                                + store.getCode()
+                );
+            }
+            throw exception;
         }
     }
 
@@ -182,7 +189,11 @@ public class StoreService {
 
     private String normalizeCode(String code) {
 
-        return code.trim().toUpperCase(Locale.ROOT);
+        String normalizedCode = code.trim().toUpperCase(Locale.ROOT);
+        if(normalizedCode.length() > 50){
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"The store code must not exceed 50 characters");
+        }
+        return normalizedCode;
     }
 
     private String normalizeOptional(String value) {
