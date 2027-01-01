@@ -1,7 +1,6 @@
 package com.creator.RetailFlow.sale.service;
 
 import com.creator.RetailFlow.business.entity.Business;
-import com.creator.RetailFlow.business.entity.Store;
 import com.creator.RetailFlow.business.service.StoreContext;
 import com.creator.RetailFlow.business.service.StoreContextService;
 import com.creator.RetailFlow.discount.entity.Discount;
@@ -35,7 +34,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -207,7 +205,7 @@ public class SaleService {
                     );
 
             if (previous.isPresent()) {
-                return replay(previous.get(), request, soldBy, context);
+                return replay(previous.get(), request, soldBy);
             }
         }
 
@@ -250,9 +248,6 @@ public class SaleService {
                 .toList();
 
         Sale sale = new Sale();
-        if (context != null) {
-            sale.setStore(context.store());
-        }
         sale.setInvoiceNumber(invoiceNumberGenerator.next());
 
         BigDecimal subtotal = BigDecimal.ZERO;
@@ -444,7 +439,7 @@ public class SaleService {
             checkoutIdempotencyRepository.saveAndFlush(
                     new CheckoutIdempotency(
                             idempotencyKey,
-                            requestHash(request, soldBy, context),
+                            requestHash(request, soldBy),
                             saved
                     )
             );
@@ -464,32 +459,16 @@ public class SaleService {
             CheckoutRequest request,
             String soldBy
     ) {
-        StoreContext context = resolveContext();
         return checkoutIdempotencyRepository.findById(idempotencyKey)
-                .map(record -> replay(record, request, soldBy, context));
+                .map(record -> replay(record, request, soldBy));
     }
 
     private Sale replay(
             CheckoutIdempotency record,
             CheckoutRequest request,
-            String soldBy,
-            StoreContext context
+            String soldBy
     ) {
-        if (context != null
-                && record.getSale() != null
-                && record.getSale().getStore() != null
-                && record.getSale().getStore().getId() != null
-                && !context.storeId().equals(
-                        record.getSale().getStore().getId()
-                )) {
-            throw new AccessDeniedException(
-                    "The sale for this Idempotency-Key belongs to a different store"
-            );
-        }
-
-        if (!record.getRequestHash().equals(
-                requestHash(request, soldBy, context)
-        )) {
+        if (!record.getRequestHash().equals(requestHash(request, soldBy))) {
             throw new IllegalArgumentException(
                     "This Idempotency-Key was already used for a different checkout"
             );
@@ -514,17 +493,11 @@ public class SaleService {
      */
     private String requestHash(
             CheckoutRequest request,
-            String soldBy,
-            StoreContext context
+            String soldBy
     ) {
         StringBuilder canonical = new StringBuilder();
 
-        canonical.append(soldBy == null ? "" : soldBy)
-                .append("|store=")
-                .append(context == null || context.storeId() == null
-                        ? ""
-                        : context.storeId())
-                .append('|');
+        canonical.append(soldBy == null ? "" : soldBy).append('|');
 
         // Merge duplicate lines so the same cart hashes identically no
         // matter how the client grouped the items.
@@ -805,24 +778,17 @@ public class SaleService {
 
     public Sale getById(Long id) {
 
-        StoreContext context = resolveContext();
-
         Sale sale = saleRepository.findWithItemsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Sale not found with id: " + id
                 ));
 
-        requireSaleInStore(sale, context);
-
         loadPayments(sale);
-        initializeSaleForResponse(sale);
 
         return sale;
     }
 
     public Sale getByInvoiceNumber(String invoiceNumber) {
-
-        StoreContext context = resolveContext();
 
         Sale sale = saleRepository.findByInvoiceNumber(invoiceNumber)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -830,10 +796,7 @@ public class SaleService {
                                 + invoiceNumber
                 ));
 
-        requireSaleInStore(sale, context);
-
         loadPayments(sale);
-        initializeSaleForResponse(sale);
 
         return sale;
     }
@@ -854,24 +817,14 @@ public class SaleService {
             );
         }
 
-        StoreContext context = resolveContext();
-
-        Page<Sale> page = context == null
-                ? saleRepository.findByCreatedAtBetween(
-                        start,
-                        end,
-                        pageable
-                )
-                : saleRepository.findByStore_IdAndCreatedAtBetween(
-                        context.storeId(),
-                        start,
-                        end,
-                        pageable
-                );
+        Page<Sale> page = saleRepository.findByCreatedAtBetween(
+                start,
+                end,
+                pageable
+        );
 
         loadItemsForPage(page.getContent());
         loadPaymentsForPage(page.getContent());
-        page.getContent().forEach(this::initializeSaleForResponse);
 
         return page;
     }
@@ -946,21 +899,12 @@ public class SaleService {
                 ? ""
                 : query.trim();
 
-        StoreContext context = resolveContext();
-
-        List<Sale> sales = context == null
-                ? saleRepository
-                        .findTop20ByInvoiceNumberContainingIgnoreCaseOrderByCreatedAtDesc(
-                                text
-                        )
-                : saleRepository
-                        .findTop20ByStore_IdAndInvoiceNumberContainingIgnoreCaseOrderByCreatedAtDesc(
-                                context.storeId(),
-                                text
-                        );
+        List<Sale> sales = saleRepository
+                .findTop20ByInvoiceNumberContainingIgnoreCaseOrderByCreatedAtDesc(
+                        text
+                );
 
         loadPaymentsForPage(sales);
-        sales.forEach(this::initializeSaleForResponse);
 
         return sales;
     }
@@ -968,16 +912,12 @@ public class SaleService {
     @Transactional
     public Sale voidSale(Long id) {
 
-        StoreContext context = resolveContext();
-
         // Lock the sale so a concurrent return cannot slip between the
         // return check below and the restock.
         Sale sale = saleRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Sale not found with id: " + id
                 ));
-
-        requireSaleInStore(sale, context);
 
         if (sale.isVoided()) {
             throw new IllegalArgumentException(
@@ -1029,42 +969,11 @@ public class SaleService {
 
         sale.setVoided(true);
 
-        // Initialise the payment collection and store while the session is
-        // open so the controller can map the void response after commit.
+        // Initialise the payment collection while the session is open so
+        // the controller can map the void response after commit.
         sale.getPayments().size();
-        initializeSaleForResponse(sale);
 
         return saleRepository.save(sale);
-    }
-
-    private void requireSaleInStore(Sale sale, StoreContext context) {
-
-        if (context == null || sale == null || sale.getStore() == null) {
-            return;
-        }
-
-        Long originatingStoreId = sale.getStore().getId();
-
-        if (originatingStoreId != null
-                && !originatingStoreId.equals(context.storeId())) {
-            throw new AccessDeniedException(
-                    "Sale " + sale.getInvoiceNumber()
-                            + " belongs to a different store"
-            );
-        }
-    }
-
-    private void initializeSaleForResponse(Sale sale) {
-
-        if (sale == null || sale.getStore() == null) {
-            return;
-        }
-
-        Store store = sale.getStore();
-        // Touch the fields mapped into SaleResponse while the session is
-        // still open (open-in-view is disabled).
-        store.getName();
-        store.getCode();
     }
 
     private StoreContext resolveContext() {

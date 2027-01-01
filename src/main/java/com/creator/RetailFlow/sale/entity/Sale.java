@@ -1,6 +1,5 @@
 package com.creator.RetailFlow.sale.entity;
 
-import com.creator.RetailFlow.business.entity.Store;
 import jakarta.persistence.*;
 
 import java.math.BigDecimal;
@@ -18,14 +17,6 @@ public class Sale {
 
     @Column(nullable = false, unique = true)
     private String invoiceNumber;
-
-    /*
-     * Store whose inventory was reduced to fulfil this sale and which owns
-     * any later restock from a void or approved return.
-     */
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "store_id", nullable = false)
-    private Store store;
 
     @Column(nullable = false)
     private boolean voided = false;
@@ -136,14 +127,6 @@ public class Sale {
 
     public void setInvoiceNumber(String invoiceNumber) {
         this.invoiceNumber = invoiceNumber;
-    }
-
-    public Store getStore() {
-        return store;
-    }
-
-    public void setStore(Store store) {
-        this.store = store;
     }
 
     public BigDecimal getSubtotal() {

@@ -1,9 +1,7 @@
 package com.creator.RetailFlow.sale.repository;
 
 import com.creator.RetailFlow.business.entity.Business;
-import com.creator.RetailFlow.business.entity.Store;
 import com.creator.RetailFlow.business.repository.BusinessRepository;
-import com.creator.RetailFlow.business.repository.StoreRepository;
 import com.creator.RetailFlow.product.entity.Product;
 import com.creator.RetailFlow.product.repository.ProductRepository;
 import com.creator.RetailFlow.sale.entity.PaymentMethod;
@@ -44,24 +42,13 @@ class SaleTaxPersistenceTest {
     @Autowired
     private BusinessRepository businessRepository;
 
-    @Autowired
-    private StoreRepository storeRepository;
-
     private Business business;
-
-    private Store store;
 
     @BeforeEach
     void setUpBusiness() {
         Business entity = new Business();
         entity.setName("Test Business");
         business = businessRepository.saveAndFlush(entity);
-
-        Store storeEntity = new Store();
-        storeEntity.setBusiness(business);
-        storeEntity.setName("Test Store");
-        storeEntity.setCode("TEST");
-        store = storeRepository.saveAndFlush(storeEntity);
     }
 
     @Test
@@ -83,7 +70,6 @@ class SaleTaxPersistenceTest {
 
         Sale sale = new Sale();
         sale.setInvoiceNumber("INV-TAX-1");
-        sale.setStore(store);
         sale.setSubtotal(new BigDecimal("118.00"));
         sale.setDiscount(BigDecimal.ZERO);
         sale.setTotal(new BigDecimal("118.00"));
@@ -166,7 +152,6 @@ class SaleTaxPersistenceTest {
 
         Sale sale = new Sale();
         sale.setInvoiceNumber("INV-PRE-GST-1");
-        sale.setStore(store);
         sale.setSubtotal(new BigDecimal("50.00"));
         sale.setDiscount(BigDecimal.ZERO);
         sale.setTotal(new BigDecimal("50.00"));
