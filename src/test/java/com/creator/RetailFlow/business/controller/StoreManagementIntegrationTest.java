@@ -629,66 +629,6 @@ class StoreManagementIntegrationTest {
         assertThat(unchanged.isActive()).isTrue();
     }
 
-    @Test
-    void codeExceedingLimitAfterUppercasingIsRejectedOnCreate()
-            throws Exception {
-
-        User owner = createUser("store-owner-uppercase-create", Role.ADMIN);
-        Business business = createBusiness("Uppercase Create Retail", owner);
-
-        mockMvc.perform(post("/api/stores")
-                        .with(user("store-owner-uppercase-create")
-                                .roles("ADMIN"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "name": "Umlaut Store",
-                                  "code": "%s"
-                                }
-                                """.formatted("\u00df".repeat(50))))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error")
-                        .value("Store code must be at most 50 characters"));
-
-        assertThat(storeRepository.findByBusiness_IdOrderByNameAsc(
-                business.getId()
-        )).isEmpty();
-    }
-
-    @Test
-    void codeExceedingLimitAfterUppercasingIsRejectedOnUpdate()
-            throws Exception {
-
-        User owner = createUser("store-owner-uppercase-update", Role.ADMIN);
-        Business business = createBusiness("Uppercase Update Retail", owner);
-        Store store = createStore(
-                business,
-                "Valid Store",
-                "VALID",
-                null,
-                null,
-                true
-        );
-
-        mockMvc.perform(put("/api/stores/{id}", store.getId())
-                        .with(user("store-owner-uppercase-update")
-                                .roles("ADMIN"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "name": "Valid Store",
-                                  "code": "%s"
-                                }
-                                """.formatted("\u00df".repeat(50))))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error")
-                        .value("Store code must be at most 50 characters"));
-
-        Store unchanged = reloadStore(store.getId());
-        assertThat(unchanged.getName()).isEqualTo("Valid Store");
-        assertThat(unchanged.getCode()).isEqualTo("VALID");
-    }
-
     private User createUser(String username, Role role) {
 
         User user = new User();

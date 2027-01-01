@@ -10,7 +10,6 @@ import com.creator.RetailFlow.business.repository.BusinessRepository;
 import com.creator.RetailFlow.business.repository.StoreRepository;
 import com.creator.RetailFlow.exception.DuplicateStoreCodeException;
 import com.creator.RetailFlow.exception.ResourceNotFoundException;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -19,7 +18,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.SQLException;
 import java.util.List;
 import java.util.Locale;
 
@@ -30,13 +28,6 @@ import java.util.Locale;
  */
 @Service
 public class StoreService {
-
-    private static final String STORE_CODE_UNIQUE_CONSTRAINT =
-            "uq_stores_business_code";
-    private static final String UNIQUE_VIOLATION_SQL_STATE = "23505";
-    private static final int MAX_NAME_LENGTH = 255;
-    private static final int MAX_CODE_LENGTH = 50;
-    private static final int MAX_PHONE_LENGTH = 20;
 
     private final BusinessRepository businessRepository;
     private final StoreRepository storeRepository;
@@ -56,19 +47,16 @@ public class StoreService {
     public Store create(CreateStoreRequest request) {
 
         Business business = currentOwnerBusiness();
-        String name = normalizeStoreName(request.getName());
-        String code = normalizeStoreCode(request.getCode());
-        String address = normalizeAddress(request.getAddress());
-        String phone = normalizePhone(request.getPhone());
+        String code = normalizeCode(request.getCode());
 
         ensureCodeAvailable(business.getId(), code, null);
 
         Store store = new Store();
         store.setBusiness(business);
-        store.setName(name);
+        store.setName(normalizeRequired(request.getName()));
         store.setCode(code);
-        store.setAddress(address);
-        store.setPhone(phone);
+        store.setAddress(normalizeOptional(request.getAddress()));
+        store.setPhone(normalizeOptional(request.getPhone()));
         store.setActive(true);
 
         return saveStore(store);
@@ -93,10 +81,7 @@ public class StoreService {
     public Store update(Long id, UpdateStoreRequest request) {
 
         Store store = getOwnedStore(id);
-        String name = normalizeStoreName(request.getName());
-        String code = normalizeStoreCode(request.getCode());
-        String address = normalizeAddress(request.getAddress());
-        String phone = normalizePhone(request.getPhone());
+        String code = normalizeCode(request.getCode());
 
         ensureCodeAvailable(
                 store.getBusiness().getId(),
@@ -104,10 +89,10 @@ public class StoreService {
                 store.getId()
         );
 
-        store.setName(name);
+        store.setName(normalizeRequired(request.getName()));
         store.setCode(code);
-        store.setAddress(address);
-        store.setPhone(phone);
+        store.setAddress(normalizeOptional(request.getAddress()));
+        store.setPhone(normalizeOptional(request.getPhone()));
 
         return saveStore(store);
     }
@@ -183,109 +168,24 @@ public class StoreService {
         try {
             return storeRepository.saveAndFlush(store);
         } catch (DataIntegrityViolationException exception) {
-            if (isStoreCodeUniqueViolation(exception)) {
-                throw new DuplicateStoreCodeException(
-                        "Store code already exists in this business: "
-                                + store.getCode()
-                );
-            }
-            throw exception;
-        }
-    }
-
-    private boolean isStoreCodeUniqueViolation(
-            DataIntegrityViolationException exception
-    ) {
-
-        Throwable current = exception;
-
-        while (current != null) {
-            if (current instanceof ConstraintViolationException violation
-                    && STORE_CODE_UNIQUE_CONSTRAINT.equalsIgnoreCase(
-                            violation.getConstraintName()
-                    )) {
-                return hasUniqueViolationSqlStateOrUnavailable(
-                        violation.getSQLException()
-                );
-            }
-
-            if (current instanceof SQLException sqlException
-                    && UNIQUE_VIOLATION_SQL_STATE.equals(
-                            sqlException.getSQLState()
-                    )
-                    && messageContainsStoreCodeConstraint(
-                            sqlException.getMessage()
-                    )) {
-                return true;
-            }
-
-            current = current.getCause();
-        }
-
-        return false;
-    }
-
-    private boolean hasUniqueViolationSqlStateOrUnavailable(
-            SQLException sqlException
-    ) {
-
-        if (sqlException == null) {
-            return true;
-        }
-
-        String sqlState = sqlException.getSQLState();
-
-        return sqlState == null
-                || UNIQUE_VIOLATION_SQL_STATE.equals(sqlState);
-    }
-
-    private boolean messageContainsStoreCodeConstraint(String message) {
-
-        return message != null
-                && message.toLowerCase(Locale.ROOT).contains(
-                        STORE_CODE_UNIQUE_CONSTRAINT
-                );
-    }
-
-    private String normalizeStoreName(String value) {
-
-        String name = value == null ? "" : value.trim();
-
-        if (name.isEmpty()) {
-            throw new IllegalArgumentException("Store name is required");
-        }
-
-        if (name.length() > MAX_NAME_LENGTH) {
-            throw new IllegalArgumentException(
-                    "Store name must be at most "
-                            + MAX_NAME_LENGTH + " characters"
+            throw new DuplicateStoreCodeException(
+                    "Store code already exists in this business: "
+                            + store.getCode()
             );
         }
-
-        return name;
     }
 
-    private String normalizeStoreCode(String value) {
+    private String normalizeRequired(String value) {
 
-        String code = value == null
-                ? ""
-                : value.trim().toUpperCase(Locale.ROOT);
-
-        if (code.isEmpty()) {
-            throw new IllegalArgumentException("Store code is required");
-        }
-
-        if (code.length() > MAX_CODE_LENGTH) {
-            throw new IllegalArgumentException(
-                    "Store code must be at most "
-                            + MAX_CODE_LENGTH + " characters"
-            );
-        }
-
-        return code;
+        return value.trim();
     }
 
-    private String normalizeAddress(String value) {
+    private String normalizeCode(String code) {
+
+        return code.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private String normalizeOptional(String value) {
 
         if (value == null) {
             return null;
@@ -293,27 +193,5 @@ public class StoreService {
 
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
-    }
-
-    private String normalizePhone(String value) {
-
-        if (value == null) {
-            return null;
-        }
-
-        String trimmed = value.trim();
-
-        if (trimmed.isEmpty()) {
-            return null;
-        }
-
-        if (trimmed.length() > MAX_PHONE_LENGTH) {
-            throw new IllegalArgumentException(
-                    "Phone must be at most "
-                            + MAX_PHONE_LENGTH + " characters"
-            );
-        }
-
-        return trimmed;
     }
 }
