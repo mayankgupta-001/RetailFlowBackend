@@ -28,7 +28,8 @@ public interface SaleReturnRepository
             "items",
             "items.saleItem",
             "items.saleItem.product",
-            "sale"
+            "sale",
+            "store"
     })
     List<SaleReturn> findBySaleIdOrderByCreatedAtDesc(Long saleId);
 
@@ -36,7 +37,8 @@ public interface SaleReturnRepository
             "items",
             "items.saleItem",
             "items.saleItem.product",
-            "sale"
+            "sale",
+            "store"
     })
     List<SaleReturn> findByStatusOrderByCreatedAtAsc(
             SaleReturnStatus status
@@ -46,7 +48,8 @@ public interface SaleReturnRepository
             "items",
             "items.saleItem",
             "items.saleItem.product",
-            "sale"
+            "sale",
+            "store"
     })
     List<SaleReturn> findAllByOrderByCreatedAtDesc();
 
@@ -54,7 +57,8 @@ public interface SaleReturnRepository
             "items",
             "items.saleItem",
             "items.saleItem.product",
-            "sale"
+            "sale",
+            "store"
     })
     Optional<SaleReturn> findWithItemsById(Long id);
 
@@ -62,7 +66,8 @@ public interface SaleReturnRepository
             "items",
             "items.saleItem",
             "items.saleItem.product",
-            "sale"
+            "sale",
+            "store"
     })
     Optional<SaleReturn> findByIdempotencyKey(String idempotencyKey);
 
@@ -88,6 +93,25 @@ public interface SaleReturnRepository
             Pageable pageable
     );
 
+    @Query("""
+            select r from SaleReturn r
+            where r.store.id = :storeId
+              and (:status is null or r.status = :status)
+              and (:query is null or :query = ''
+                   or lower(r.returnNumber)
+                       like lower(concat('%', :query, '%'))
+                   or lower(r.sale.invoiceNumber)
+                       like lower(concat('%', :query, '%'))
+                   or lower(r.createdBy)
+                       like lower(concat('%', :query, '%')))
+            """)
+    Page<SaleReturn> searchInStore(
+            @Param("storeId") Long storeId,
+            @Param("status") SaleReturnStatus status,
+            @Param("query") String query,
+            Pageable pageable
+    );
+
     /*
      * Returns requested in a window. Used by the returns report and the
      * CSV export. The graph loads everything the report reads so the
@@ -97,7 +121,8 @@ public interface SaleReturnRepository
             "items",
             "items.saleItem",
             "items.saleItem.product",
-            "sale"
+            "sale",
+            "store"
     })
     @Query("""
             select r from SaleReturn r
@@ -113,7 +138,27 @@ public interface SaleReturnRepository
             "items",
             "items.saleItem",
             "items.saleItem.product",
-            "sale"
+            "sale",
+            "store"
+    })
+    @Query("""
+            select r from SaleReturn r
+            where r.store.id = :storeId
+              and r.createdAt >= :from and r.createdAt <= :to
+            order by r.createdAt asc
+            """)
+    List<SaleReturn> findForReportInStore(
+            @Param("storeId") Long storeId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    @EntityGraph(attributePaths = {
+            "items",
+            "items.saleItem",
+            "items.saleItem.product",
+            "sale",
+            "store"
     })
     @Query("""
             select r from SaleReturn r
@@ -122,6 +167,27 @@ public interface SaleReturnRepository
             order by r.createdAt desc
             """)
     List<SaleReturn> findForExport(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to,
+            @Param("status") SaleReturnStatus status
+    );
+
+    @EntityGraph(attributePaths = {
+            "items",
+            "items.saleItem",
+            "items.saleItem.product",
+            "sale",
+            "store"
+    })
+    @Query("""
+            select r from SaleReturn r
+            where r.store.id = :storeId
+              and r.createdAt >= :from and r.createdAt <= :to
+              and (:status is null or r.status = :status)
+            order by r.createdAt desc
+            """)
+    List<SaleReturn> findForExportInStore(
+            @Param("storeId") Long storeId,
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to,
             @Param("status") SaleReturnStatus status

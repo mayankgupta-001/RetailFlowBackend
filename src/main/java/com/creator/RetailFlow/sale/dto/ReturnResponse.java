@@ -14,6 +14,9 @@ public class ReturnResponse {
     private String creditNoteNumber;
     private Long saleId;
     private String invoiceNumber;
+    private Long storeId;
+    private String storeName;
+    private String storeCode;
     private SaleReturnStatus status;
     private String reason;
     private RefundMethod refundMethod;
@@ -68,6 +71,30 @@ public class ReturnResponse {
 
     public void setInvoiceNumber(String invoiceNumber) {
         this.invoiceNumber = invoiceNumber;
+    }
+
+    public Long getStoreId() {
+        return storeId;
+    }
+
+    public void setStoreId(Long storeId) {
+        this.storeId = storeId;
+    }
+
+    public String getStoreName() {
+        return storeName;
+    }
+
+    public void setStoreName(String storeName) {
+        this.storeName = storeName;
+    }
+
+    public String getStoreCode() {
+        return storeCode;
+    }
+
+    public void setStoreCode(String storeCode) {
+        this.storeCode = storeCode;
     }
 
     public SaleReturnStatus getStatus() {

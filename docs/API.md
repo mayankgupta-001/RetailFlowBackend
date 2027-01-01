@@ -5,7 +5,8 @@ Base URL: `http://localhost:8080` (or your deployment URL). All request and resp
 ## Conventions
 
 - **Authentication** — send `Authorization: Bearer <token>` on every request except the public endpoints listed below.
-- **Store context** — product, inventory, sales, returns, discount, and settings endpoints are store-scoped. Select a store with an optional `X-Store-Id` header, a `storeId` query parameter, or a `storeId` path variable. If more than one is supplied they must agree. Every supplied ID must identify an active store the signed-in account is authorized to use; cross-store, cross-business, inactive, or malformed IDs return `403`. When no ID is supplied, the lowest-ID active authorized store is selected deterministically. Product definitions form a shared business-level catalogue, while stock quantities, low-stock checks, stock adjustments, inventory logs, and checkout deductions always use the selected store.
+- **Store context** - product, inventory, sales, returns, discount, and settings endpoints are store-scoped. Select a store with an optional `X-Store-Id` header, a `storeId` query parameter, or a `storeId` path variable. If more than one is supplied they must agree. Every supplied ID must identify an active store the signed-in account is authorized to use; cross-store, cross-business, inactive, or malformed IDs return `403`. When no ID is supplied, the lowest-ID active authorized store is selected deterministically. Product definitions form a shared business-level catalogue, while stock quantities, low-stock checks, stock adjustments, inventory logs, and checkout deductions always use the selected store.
+- **Store-owned sales and returns** - every sale and sale return is permanently associated with its originating store. Checkout, voiding, return creation, approval, rejection, and direct document reads must use that same store; a selected-store mismatch returns `403` without reserving quantities or moving stock. List, lookup, report, and export queries return only rows belonging to the selected store. Responses include `storeId`, `storeName`, and `storeCode`.
 - **Roles** — `ADMIN` and `CASHIER` remain legacy account roles in the login response for compatibility. Authorization uses the signed-in account's live store memberships and roles (`BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, `STOCKER`). See [Store-level authorization](#store-level-authorization).
 - **Errors** — failures return a JSON object with a single `error` message:
 
@@ -323,8 +324,11 @@ Idempotency-Key: 3f6c1d2e-8b4a-4c1f-9d7e-2a5b6c7d8e9f
 - `payments` accepts one or more entries, each with `method` (`CASH`, `UPI`, or `CARD`) and `amount`. Every amount must be greater than `0` with at most two decimal places, and the sum must equal the final sale total after discount and GST. Missing, empty, invalid, underpaid, or overpaid payment lists return `400`.
 - Legacy single-payment checkout is still supported: send `"paymentMethod": "CASH"` (or `UPI`/`CARD`) instead of `payments`. If both are supplied, `payments` is authoritative. Each legacy request records one payment equal to the final total; zero-total sales record no payment row.
 - Every payment entry is persisted independently in `sale_payments` with its method, amount, creation timestamp, and sale association. Stock validation and deduction use the selected store's inventory only; a product with insufficient stock in that store is rejected with `400`, even if another store has stock available.
+- The sale is permanently associated with the selected store (`sales.store_id`). `SaleResponse` includes `storeId`, `storeName`, and `storeCode` for that originating store.
+- Checkout idempotency hashes the resolved store ID together with the canonical request. Replaying an `Idempotency-Key` from another store returns `403` and never returns or mutates the original store's sale.
+- Invoice numbers `INV-<FY>-<serial>` (e.g. `INV-26-27-0001`) are an installation-wide series consecutive per Indian financial year (April 1 to March 31). The series is shared across all stores in the installation rather than restarting per store; a locked singleton counter prevents concurrent checkouts from sharing a serial.
 
-The response is a `SaleResponse` with `id`, `invoiceNumber`, totals, GST split, `paymentMethod`, `payments`, `soldBy`, `createdAt`, `voided`, return counters, and line items. `payments` contains each stored payment's `id`, `method`, `amount`, and `createdAt` in creation order. `paymentMethod` is the legacy summary: it holds the method for single-method sales and is `null` when a sale is split across multiple methods. Supplier cost fields (`costPrice`, `purchaseTaxRate`, `itcEligible`) are intentionally omitted here and included only in the owner/store-admin sales report.
+The response is a `SaleResponse` with `id`, `invoiceNumber`, `storeId`, `storeName`, `storeCode`, totals, GST split, `paymentMethod`, `payments`, `soldBy`, `createdAt`, `voided`, return counters, and line items. `payments` contains each stored payment's `id`, `method`, `amount`, and `createdAt` in creation order. `paymentMethod` is the legacy summary: it holds the method for single-method sales and is `null` when a sale is split across multiple methods. Supplier cost fields (`costPrice`, `purchaseTaxRate`, `itcEligible`) are intentionally omitted here and included only in the owner/store-admin sales report.
 
 ### Sales report
 
@@ -333,7 +337,7 @@ GET /api/sales?from=2026-12-01T00:00:00&to=2026-12-31T23:59:59&page=0&size=50
 Authorization: Bearer <admin-token>
 ```
 
-Returns a `PageResponse` of sales. Each line includes `costPrice`, `purchaseTaxRate`, and `itcEligible` so the frontend can compute GST-aware gross profit and margin, and includes the full `payments` breakdown:
+Returns a `PageResponse` of sales for the selected store. Lookup results are store-scoped too. Fetching a sale by ID or invoice number from another store returns `403`. Each line includes `storeId`, `storeName`, and `storeCode`, plus `costPrice`, `purchaseTaxRate`, and `itcEligible` so the frontend can compute GST-aware gross profit and margin, and includes the full `payments` breakdown:
 
 - Revenue is the GST-exclusive taxable value (`taxableAmount` net of refunded taxable value).
 - Cost basis is ITC-aware: when `itcEligible` is true, cost is the GST-exclusive portion of the line's GST-inclusive cost at `purchaseTaxRate`; otherwise the full GST-inclusive cost is used.
@@ -341,20 +345,20 @@ Returns a `PageResponse` of sales. Each line includes `costPrice`, `purchaseTaxR
 
 ### Voiding
 
-Voiding is refused while the sale has a `PENDING` or `APPROVED` return, because an approved return may already have restocked units. Voiding restores stock to the selected store and writes its inventory logs there.
+Voiding must be requested while the sale's originating store is selected. Voiding a sale from another selected store returns `403` and moves no stock in either store. Voiding restores stock to the sale's originating store and writes its inventory logs there. It is refused while the sale has a `PENDING` or `APPROVED` return, because an approved return may already have restocked units.
 
 ## Returns and refunds
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `POST` | `/api/sales/{saleId}/returns` | Business owner, store admin, cashier | Create a return. Cashier → `PENDING`; owner/store admin → auto-approved. |
-| `GET` | `/api/sales/{saleId}/returns` | Business owner, store admin, cashier | List returns for one invoice. |
-| `GET` | `/api/returns?status=&query=&page=&size=` | Business owner, store admin | Approval queue/history, newest first. |
-| `GET` | `/api/returns/report?from=&to=` | Business owner, store admin | Aggregated returns report. |
-| `GET` | `/api/returns/export?from=&to=&status=` | Business owner, store admin | Full return list for CSV export (not paginated). |
-| `GET` | `/api/returns/{id}` | Business owner, store admin | Return / credit-note detail. |
-| `POST` | `/api/returns/{id}/approve` | Business owner, store admin | Move stock and money, issue a credit note. |
-| `POST` | `/api/returns/{id}/reject` | Business owner, store admin | Reject and release the reservation. |
+| `POST` | `/api/sales/{saleId}/returns` | Business owner, store admin, cashier | Create a return in the sale's store. Cashier → `PENDING`; owner/store admin → auto-approved. |
+| `GET` | `/api/sales/{saleId}/returns` | Business owner, store admin, cashier | List returns for one invoice in the sale's store. |
+| `GET` | `/api/returns?status=&query=&page=&size=` | Business owner, store admin | Selected-store approval queue/history, newest first. |
+| `GET` | `/api/returns/report?from=&to=` | Business owner, store admin | Aggregated returns report for the selected store. |
+| `GET` | `/api/returns/export?from=&to=&status=` | Business owner, store admin | Full return list for CSV export (not paginated), selected store only. |
+| `GET` | `/api/returns/{id}` | Business owner, store admin | Return / credit-note detail; other store's return returns `403`. |
+| `POST` | `/api/returns/{id}/approve` | Business owner, store admin | Move stock and money into the originating store and issue a credit note. |
+| `POST` | `/api/returns/{id}/reject` | Business owner, store admin | Reject and release the reservation in the originating store. |
 
 ### Create a return
 
@@ -375,8 +379,10 @@ Content-Type: application/json
 
 - `refundMethod` is `CASH`, `UPI`, `CARD`, or `ORIGINAL`.
 - `restocked` defaults to `true`. Set it to `false` for damaged goods: the customer is refunded but the units never return to stock.
+- A return permanently retains the originating store of its sale (`sale_returns.store_id`). Creating or replaying a return while another store is selected returns `403` before any quantity or refund is reserved.
 - Quantities are validated against approved and pending returns, so a line cannot be over-returned.
 - The refund is the post-discount, tax-inclusive value of the returned units, with the last return of a line refunding the exact remaining amount.
+- `ReturnResponse` includes `storeId`, `storeName`, and `storeCode` for the originating store.
 
 ### Approve or reject
 
@@ -384,7 +390,9 @@ Content-Type: application/json
 POST /api/returns/57/approve
 ```
 
-Approval restocks by default into the selected store's inventory, writes off damaged units there, and assigns a credit note number in the form `CN-<FY>-<serial>` (e.g. `CN-26-27-0001`). The inventory log identifies that store.
+Approval restocks by default into the return's originating sale store, writes off damaged units there, and assigns a credit note number in the form `CN-<FY>-<serial>` (e.g. `CN-26-27-0001`). Both approval and rejection require the selected store to match that originating store; a mismatch returns `403` and leaves the return pending with no stock or money movement. Credit-note numbering is one installation-wide series consecutive per financial year, shared across all stores rather than per-store. The inventory log identifies the originating store.
+
+Reading, listing, reporting, and exporting returns are store-scoped. `GET /api/returns/{id}` for a return owned by another store returns `403`; `GET /api/returns`, `GET /api/returns/report`, and `GET /api/returns/export` include only rows for the selected store.
 
 ```http
 POST /api/returns/57/reject
@@ -458,6 +466,10 @@ Notes:
 ```
 
 `stateCode` must be two digits or empty. An empty GSTIN makes invoices render as "Invoice" instead of "Tax Invoice"; the response exposes `gstRegistered` so clients do not re-implement the rule.
+
+## Purchasing (issue #42, not yet implemented)
+
+There are no purchase-order or purchase-receipt endpoints in this release. Issue #62 intentionally does not duplicate the purchasing module from issue #42. When #42 is implemented, purchase orders and receipts must carry a required originating/receiving store association and receipt posting must write `STOCK_IN` to the receiving store's `store_inventory` through the selected-store inventory path. Until then, stock received outside the system is entered with `POST /api/inventory/adjust` for the selected store.
 
 ## Enumerations
 

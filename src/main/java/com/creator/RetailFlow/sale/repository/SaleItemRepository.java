@@ -43,6 +43,25 @@ public interface SaleItemRepository
     );
 
     /*
+     * Store-scoped variant of the sold-units query so returns reports for
+     * one store never include units sold by another store.
+     */
+    @Query("""
+            select i.product.id, sum(i.quantity)
+            from SaleItem i
+            where i.sale.store.id = :storeId
+              and i.sale.createdAt >= :from
+              and i.sale.createdAt <= :to
+              and i.sale.voided = false
+            group by i.product.id
+            """)
+    List<Object[]> sumSoldUnitsByProductInStore(
+            @Param("storeId") Long storeId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    /*
      * Drives safe deletion: products referenced by any sale line
      * (including voided sales) must be archived, never hard-deleted.
      */

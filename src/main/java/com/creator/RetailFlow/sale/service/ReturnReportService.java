@@ -1,5 +1,7 @@
 package com.creator.RetailFlow.sale.service;
 
+import com.creator.RetailFlow.business.service.StoreContext;
+import com.creator.RetailFlow.business.service.StoreContextService;
 import com.creator.RetailFlow.sale.dto.ReturnsReportResponse;
 import com.creator.RetailFlow.sale.entity.RefundMethod;
 import com.creator.RetailFlow.sale.entity.SaleItem;
@@ -10,6 +12,7 @@ import com.creator.RetailFlow.sale.repository.SaleItemRepository;
 import com.creator.RetailFlow.sale.repository.SaleReturnRepository;
 import com.creator.RetailFlow.tax.GstCalculator;
 import jakarta.transaction.Transactional;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -41,13 +44,28 @@ public class ReturnReportService {
 
     private final SaleReturnRepository saleReturnRepository;
     private final SaleItemRepository saleItemRepository;
+    private final StoreContextService storeContextService;
 
+    @Autowired
+    public ReturnReportService(
+            SaleReturnRepository saleReturnRepository,
+            SaleItemRepository saleItemRepository,
+            StoreContextService storeContextService
+    ) {
+        this.saleReturnRepository = saleReturnRepository;
+        this.saleItemRepository = saleItemRepository;
+        this.storeContextService = storeContextService;
+    }
+
+    /*
+     * Kept for lightweight unit tests and older wiring. Production injection
+     * always uses the full constructor above.
+     */
     public ReturnReportService(
             SaleReturnRepository saleReturnRepository,
             SaleItemRepository saleItemRepository
     ) {
-        this.saleReturnRepository = saleReturnRepository;
-        this.saleItemRepository = saleItemRepository;
+        this(saleReturnRepository, saleItemRepository, null);
     }
 
     @Transactional
@@ -58,11 +76,20 @@ public class ReturnReportService {
 
         validateRange(from, to);
 
-        List<SaleReturn> returns =
-                saleReturnRepository.findForReport(from, to);
+        StoreContext context = storeContextService == null
+                ? null
+                : storeContextService.resolve();
+
+        List<SaleReturn> returns = context == null
+                ? saleReturnRepository.findForReport(from, to)
+                : saleReturnRepository.findForReportInStore(
+                        context.storeId(),
+                        from,
+                        to
+                );
 
         Map<Long, Long> soldUnitsByProduct =
-                soldUnitsByProduct(from, to);
+                soldUnitsByProduct(from, to, context);
 
         long approved = 0;
         long pending = 0;
@@ -325,13 +352,21 @@ public class ReturnReportService {
 
     private Map<Long, Long> soldUnitsByProduct(
             LocalDateTime from,
-            LocalDateTime to
+            LocalDateTime to,
+            StoreContext context
     ) {
 
         Map<Long, Long> soldUnits = new HashMap<>();
 
-        for (Object[] row
-                : saleItemRepository.sumSoldUnitsByProduct(from, to)) {
+        List<Object[]> rows = context == null
+                ? saleItemRepository.sumSoldUnitsByProduct(from, to)
+                : saleItemRepository.sumSoldUnitsByProductInStore(
+                        context.storeId(),
+                        from,
+                        to
+                );
+
+        for (Object[] row : rows) {
 
             if (row == null || row.length < 2 || row[0] == null) {
                 continue;

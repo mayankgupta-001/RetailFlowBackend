@@ -85,8 +85,10 @@ Schedule dumps independently of application backups; the named volume is not a b
 ## Runtime notes
 
 - **Time zone** — every connection sets `Asia/Kolkata`. Report windows and displayed timestamps follow IST.
-- **Document numbering** — invoice and credit-note counters are database rows locked with `SELECT ... FOR UPDATE`. Running multiple application instances is safe; numbering is serialized by PostgreSQL.
-- **Idempotency** — checkout keys live in `checkout_idempotency`; return keys live on `sale_returns`. They survive restarts and are enforced by unique constraints.
+- **Document numbering** — invoice and credit-note counters are database rows locked with `SELECT ... FOR UPDATE`. Running multiple application instances is safe; numbering is serialized by PostgreSQL. Each series is installation-wide and consecutive per financial year, shared across all stores rather than restarting per store.
+- **Store-owned transactions** — sales and sale returns store their originating `store_id` (V25). Voiding, returning, approving, rejecting, and direct reads must use the sale/return's store; a selected-store mismatch returns `403` and moves no stock. Reports, exports, lookup, and return listings are filtered to the selected store.
+- **Purchasing (#42)** — purchase orders and receipts are not implemented in this release; #62 does not duplicate that module. Future purchase orders/receipts must carry required store associations and post receipt stock through the receiving store's `STOCK_IN` inventory path.
+- **Idempotency** — checkout keys live in `checkout_idempotency`; return keys live on `sale_returns`. Checkout request hashes include the resolved store ID, so replaying a key from another store is rejected with `403`. Keys survive restarts and are enforced by unique constraints.
 - **CORS** — exact origins come from `FRONTEND_URL`; trailing slashes and blank entries are normalized. A wrong origin shows up as a browser CORS error, not a server error.
 - **Health checks** — there is no actuator endpoint. Use a TCP check on the port, or expect `401` from `GET /api/products` without a token as proof the app is serving. Add `spring-boot-starter-actuator` if a real health endpoint is needed.
 - **Public endpoints** - login and `/error`. Everything else, including barcode images, requires a bearer token.
@@ -94,8 +96,8 @@ Schedule dumps independently of application backups; the named volume is not a b
 ## Upgrades and rollback
 
 1. Back up the database.
-2. Deploy the new jar/image; Flyway migrates on startup.
-3. Verify login, checkout, and the admin reports.
+2. Deploy the new jar/image; Flyway migrates on startup. V25 backfills historical `sales.store_id` and `sale_returns.store_id` to existing stores before enforcing `NOT NULL`/foreign keys; V23 must already have created the default store.
+3. Verify login, checkout, store-scoped sales/returns, and the admin reports.
 
 Flyway Community has no down migrations. If a release must be rolled back:
 
