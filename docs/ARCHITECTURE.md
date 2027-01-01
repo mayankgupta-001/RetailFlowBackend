@@ -17,13 +17,13 @@ RetailFlow Backend (Spring Boot)
      (Flyway-managed schema)
 ```
 
-The backend has no server-side rendering and no session state; every request is authenticated from its JWT and store permissions are resolved from live database memberships.
+The backend has no server-side rendering and no session state; every request is authenticated from its JWT.
 
 ## Package layout
 
 ```text
 com.creator.RetailFlow
-├── auth/         accounts, login, JWT filter, store authorization, admin seeding
+├── auth/         accounts, login, JWT filter, admin seeding
 │   ├── config/   AdminSeeder
 │   ├── controller/ AuthController, UserController
 │   ├── filter/   JwtAuthenticationFilter
@@ -146,7 +146,7 @@ money and stock move
 - **Damaged units** — `restocked=false` refunds the customer and records a `DAMAGE` inventory log without changing stock. Reporting treats the unit cost as an unrecovered expense.
 - **Lock order** — create locks the sale; approve/reject lock the return and then the sale; restocking locks products in sorted ID order. The order is consistent, which prevents deadlocks.
 - **Cached counters** — `sales.returned_total` / `pending_return_total` / `refunded_*` and the equivalent `sale_items` columns let invoice reads and reports stay net of refunds without joining the return tables. The `sale_returns` rows remain the audit source of truth.
-- **Owner/store-admin returns** are approved immediately in the same request because that role can approve returns; cashier-created returns wait in `PENDING`.
+- **Admin-created returns** are approved immediately in the same request because the admin is the approver.
 
 ## Voiding
 
@@ -163,21 +163,17 @@ The returns report is computed from audit rows, not cached counters:
 - Damaged cost uses the same ITC-aware cost basis: `GstCalculator.costBasis(costPrice, quantity, purchaseTaxRate, itcEligible)` for approved rows with `restocked = false`; `damagedCostedUnits` tracks lines that actually had a cost snapshot.
 - Refunds are grouped by method, reason (case-insensitive), product, cashier, and day.
 
-The owner/store-admin sales report exposes per-line cost, purchase GST rate, and ITC eligibility so the frontend computes gross profit and margin. The returns report exposes ITC-aware damaged cost so the frontend can subtract unrecovered stock from that margin.
+The admin sales report exposes per-line cost, purchase GST rate, and ITC eligibility so the frontend computes gross profit and margin. The returns report exposes ITC-aware damaged cost so the frontend can subtract unrecovered stock from that margin.
 
 ## Security model
 
 - Stateless JWT authentication; no sessions, no CSRF token (CSRF is disabled because there is no cookie-based auth).
-- `JwtAuthenticationFilter` authenticates every request that carries a valid bearer token. It loads the account and its effective store memberships from the database on every request and builds a `StoreUserPrincipal`; token claims identify the account and legacy role only. Revoked memberships, role changes, and store deactivation therefore take effect on the next request without waiting for token expiry.
-- `StoreIdentityService` resolves effective access: explicit `store_memberships` rows plus implicit `BUSINESS_OWNER` access to every store in a business owned through `businesses.owner_user_id`. Results include inactive stores with an `active` flag so authorization can distinguish "not a member" from "store deactivated".
-- `StoreAuthorizationService` is the central policy bean used by `@PreAuthorize("@storeAuthorization...")`. It validates the active store context and enforces the role matrix documented in [API.md](API.md#store-level-authorization): products and inventory allow owners, store admins, and stockers to mutate; checkout/return creation allows owners, store admins, and cashiers; reports, voids, discounts, settings updates, and return approval are limited to owners and store admins; user management and account registration are business-owner only.
-- Store context is selected from the optional `X-Store-Id` header, a `storeId` query parameter, or a `storeId` path variable. Supplied IDs must agree and must identify an active store the account is authorized to use. Cross-store, cross-business, inactive, conflicting, or malformed IDs are rejected with `403`. With no supplied ID, the lowest-ID active authorized store is selected deterministically.
-- Coarse HTTP rules live in `SecurityConfig`; fine-grained role and store checks use `@PreAuthorize`. Public paths are `POST /api/auth/login`, `GET /api/products/*/barcode-image` (used by `<img>` tags), and `/error`. Requests without a valid token are not authenticated and are rejected; credential failures on login return `401`.
-- `GET /api/auth/me` returns the live account context and effective store memberships, including inactive stores with `active: false`. It is the client-facing source for building a store selector.
+- `JwtAuthenticationFilter` authenticates every request that carries a bearer token.
+- Coarse rules live in `SecurityConfig` (HTTP layer), fine-grained rules use `@PreAuthorize` (method layer).
+- Public paths: `POST /api/auth/login`, `GET /api/products/*/barcode-image` (used by `<img>` tags), and `/error`.
 - Passwords are BCrypt hashes. The first admin is seeded once from `ADMIN_USERNAME` / `ADMIN_PASSWORD`; an existing account is never overwritten. If the migrated default business/store exist, the seeded admin is linked as their owner/member.
-- Store memberships and roles (`BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, `STOCKER`) are managed through `/api/stores/{storeId}/memberships`. Business owners manage admin/cashier/stocker assignments on their stores; store admins manage only cashier/stocker assignments on their assigned active store. `BUSINESS_OWNER` cannot be granted or removed through the membership API. Deactivated stores deny operational access and store-admin membership management; owners can still view, update, and reactivate their stores, and retain business-level account management.
+- Store memberships and roles (`BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, `STOCKER`) are managed through `/api/stores/{storeId}/memberships`. Access is derived from the authenticated account: business owners manage admin/cashier/stocker assignments on their stores, store admins manage only cashier/stocker assignments on their assigned store, and `BUSINESS_OWNER` cannot be granted or removed through the membership API. Request-level store authorization for product, sales, returns, settings, and reporting endpoints still follows in the multi-store authorization issue.
 - `/api/stores` resolves the signed-in username to the business it owns and scopes every store read and write to that business. Signed-in users without an owned business get `403`; stores owned by another business return `404`. Store codes are normalized to uppercase and checked for uniqueness within the business (`409` on conflict). Creating a store also creates a `BUSINESS_OWNER` membership for the owner.
-- Legacy `@WithMockUser` controller tests without database memberships use a narrow fallback that maps legacy authorities; real JWT requests are always strict because the filter supplies a `StoreUserPrincipal`.
 - CORS allows exact origins from `FRONTEND_URL`, plus optional wildcard patterns for preview deployments. Trailing slashes and blank entries are normalized away.
 
 ## Concurrency and consistency
@@ -194,7 +190,7 @@ The owner/store-admin sales report exposes per-line cost, purchase GST rate, and
 
 ## Testing strategy
 
-Unit and slice tests run on H2 in PostgreSQL mode with `ddl-auto=create-drop`. They cover checkout validation, GST math, invoice/credit-note numbering, discount rules, returns approval/refund logic, report aggregation, repository locking queries, multi-store foundation repositories, store management and membership APIs, and controller security. Real-JWT integration tests exercise cross-store and cross-business isolation, role permissions, conflicting store IDs, live role changes and membership revocation, and store deactivation/reactivation. The V23 multi-store migration is also executed on H2 against a simulated legacy schema; the full Flyway chain is validated against real PostgreSQL.
+Unit and slice tests run on H2 in PostgreSQL mode with `ddl-auto=create-drop`. They cover checkout validation, GST math, invoice/credit-note numbering, discount rules, returns approval/refund logic, report aggregation, repository locking queries, multi-store foundation repositories, store management and membership APIs, and controller security. The V23 multi-store migration is also executed on H2 against a simulated legacy schema; the full Flyway chain is validated against real PostgreSQL.
 
 ## Notable trade-offs
 

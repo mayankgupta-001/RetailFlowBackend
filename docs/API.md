@@ -5,8 +5,7 @@ Base URL: `http://localhost:8080` (or your deployment URL). All request and resp
 ## Conventions
 
 - **Authentication** — send `Authorization: Bearer <token>` on every request except the public endpoints listed below.
-- **Store context** — product, inventory, sales, returns, discount, and settings endpoints are store-scoped. Select a store with an optional `X-Store-Id` header, a `storeId` query parameter, or a `storeId` path variable. If more than one is supplied they must agree. Every supplied ID must identify an active store the signed-in account is authorized to use; cross-store, cross-business, inactive, or malformed IDs return `403`. When no ID is supplied, the lowest-ID active authorized store is selected deterministically.
-- **Roles** — `ADMIN` and `CASHIER` remain legacy account roles in the login response for compatibility. Authorization uses the signed-in account's live store memberships and roles (`BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, `STOCKER`). See [Store-level authorization](#store-level-authorization).
+- **Roles** — `ADMIN` and `CASHIER`. Most reads are open to any signed-in user; management, reporting, voiding, and return approval are `ADMIN`-only.
 - **Errors** — failures return a JSON object with a single `error` message:
 
   ```json
@@ -16,8 +15,8 @@ Base URL: `http://localhost:8080` (or your deployment URL). All request and resp
   | Status | Meaning |
   |---|---|
   | `400` | Validation failure, malformed JSON, or a rejected business rule |
-  | `401` | Invalid username or password on login |
-  | `403` | Missing/invalid/expired token, insufficient role, unauthorized store, inactive store, or authenticated but not allowed |
+  | `401` | Missing, invalid, or expired token |
+  | `403` | Signed in but not allowed to perform the action |
   | `404` | Referenced resource does not exist |
   | `409` | Unique/constraint conflict |
 
@@ -38,8 +37,7 @@ Base URL: `http://localhost:8080` (or your deployment URL). All request and resp
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `POST` | `/api/auth/login` | Public | Exchange credentials for a JWT. |
-| `GET` | `/api/auth/me` | Signed-in | Live account context and effective store memberships. |
-| `POST` | `/api/auth/register` | Business owner | Create a user (`201`, empty body). |
+| `POST` | `/api/auth/register` | Admin | Create a user (`201`, empty body). |
 
 ### Login
 
@@ -54,93 +52,18 @@ Content-Type: application/json
 { "token": "eyJhbGci...", "username": "admin", "role": "ADMIN" }
 ```
 
-The token identifies the account; its legacy `role` claim does not grant
-store-level permissions. Roles and memberships are resolved from the
-database on every request.
-
-### Session context
-
-```http
-GET /api/auth/me
-Authorization: Bearer <token>
-```
-
-```json
-{
-  "userId": 2,
-  "username": "priya",
-  "role": "CASHIER",
-  "businessOwner": false,
-  "stores": [
-    {
-      "storeId": 4,
-      "storeName": "Main Store",
-      "storeCode": "MAIN",
-      "businessId": 1,
-      "role": "STORE_ADMIN",
-      "active": true
-    }
-  ]
-}
-```
-
-`stores` lists the caller's effective store memberships sorted by store ID,
-including inactive stores with `active: false`. Business ownership grants an
-implicit `BUSINESS_OWNER` entry for every store in that business. Because the
-list is live, revoked memberships, role changes, and store deactivations are
-reflected immediately for an already-issued token.
-
 ### Register
 
 ```json
 { "username": "cashier1", "password": "min-6-chars", "role": "CASHIER" }
 ```
 
-Registration is business-owner only. The new account can then be assigned to
-a store through the membership APIs.
-
-## Store-level authorization
-
-- **Effective role** — the caller's role on the selected active store. A store
-  membership supplies `STORE_ADMIN`, `CASHIER`, `STOCKER`, or a legacy
-  `BUSINESS_OWNER`; owning a business also grants `BUSINESS_OWNER` on every
-  store in that business even without a membership row.
-- **Strict live checks** — real JWT requests always resolve the authenticated
-  account and memberships from the database. Token role claims and a supplied
-  store ID are never trusted on their own. Changes to memberships or store
-  status take effect on the next request without requiring a new token.
-- **Cross-store protection** — supplying another store's ID through the
-  header, query, or path cannot widen access. Conflicting IDs, unauthorized
-  stores, and inactive stores return `403`.
-- **Deactivated stores** — operational endpoints and store-admin membership
-  management are denied while a store is inactive. Business owners can still
-  view, update, and reactivate their stores, and retain business-level
-  account management.
-- **Revoked memberships** — an account with no membership and no owned
-  business cannot use store-scoped endpoints, even if its legacy account role
-  is `ADMIN`.
-
-| Capability | BUSINESS_OWNER | STORE_ADMIN | CASHIER | STOCKER |
-|---|---|---|---|---|
-| Read products, discounts, and store settings | Yes | Yes | Yes | Yes |
-| Create/update/archive/restore/delete products; list archived products | Yes | Yes | No | Yes |
-| Adjust inventory and read inventory logs | Yes | Yes | No | Yes |
-| Checkout, invoice lookup/detail/reprint | Yes | Yes | Yes | No |
-| Sales report and void sale | Yes | Yes | No | No |
-| Create returns and list returns for a sale | Yes | Yes | Yes | No |
-| Return queue, detail, report, export, approve, reject | Yes | Yes | No | No |
-| Create/update/status/delete discounts | Yes | Yes | No | No |
-| Update store settings | Yes | Yes | No | No |
-| User management and registration | Yes | No | No | No |
-| Store management (`/api/stores`) | Owned business only | No | No | No |
-| Membership management | On owned stores | Assigned store, only `CASHIER` and `STOCKER` | No | No |
-
 ## Users
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/users` | Business owner | List accounts, admins first. Never returns password hashes. |
-| `PUT` | `/api/users/{id}` | Business owner | Update an account's username, role, and optionally password. Returns the updated account without password hashes. |
+| `GET` | `/api/users` | Admin | List accounts, admins first. Never returns password hashes. |
+| `PUT` | `/api/users/{id}` | Admin | Update an account's username, role, and optionally password. Returns the updated account without password hashes. |
 
 ### Update a user
 
@@ -203,16 +126,16 @@ Membership responses include `id`, `storeId`, `userId`, `username`, `role`, `cre
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `POST` | `/api/products` | Business owner, store admin, stocker | Create a product (`201`). |
-| `GET` | `/api/products?query=&category=&page=&size=` | Any active store role | Paginated active products, sorted by name. Archived products are excluded. |
-| `GET` | `/api/products/archived?query=&category=&page=&size=` | Business owner, store admin, stocker | Paginated archived products, sorted by name. |
-| `GET` | `/api/products/{id}` | Any active store role | Get one product (archived products remain readable). |
-| `GET` | `/api/products/barcode/{barcode}` | Any active store role | Find an active product by barcode; archived products return `404`. |
+| `POST` | `/api/products` | Admin | Create a product (`201`). |
+| `GET` | `/api/products?query=&category=&page=&size=` | Signed-in | Paginated active products, sorted by name. Archived products are excluded. |
+| `GET` | `/api/products/archived?query=&category=&page=&size=` | Admin | Paginated archived products, sorted by name. |
+| `GET` | `/api/products/{id}` | Signed-in | Get one product (archived products remain readable). |
+| `GET` | `/api/products/barcode/{barcode}` | Signed-in | Find an active product by barcode; archived products return `404`. |
 | `GET` | `/api/products/{id}/barcode-image` | Public | PNG barcode image (usable in `<img>` without a token). |
-| `PUT` | `/api/products/{id}` | Business owner, store admin, stocker | Update a product. |
-| `POST` | `/api/products/{id}/archive` | Business owner, store admin, stocker | Archive a product (`200`, returns the updated product). Idempotent. |
-| `POST` | `/api/products/{id}/restore` | Business owner, store admin, stocker | Restore an archived product to the active catalogue (`200`, returns the updated product). Idempotent. |
-| `DELETE` | `/api/products/{id}` | Business owner, store admin, stocker | Permanently delete a product with no sales history (`204`); a product referenced by sales history is archived instead (`204`). |
+| `PUT` | `/api/products/{id}` | Admin | Update a product. |
+| `POST` | `/api/products/{id}/archive` | Admin | Archive a product (`200`, returns the updated product). Idempotent. |
+| `POST` | `/api/products/{id}/restore` | Admin | Restore an archived product to the active catalogue (`200`, returns the updated product). Idempotent. |
+| `DELETE` | `/api/products/{id}` | Admin | Permanently delete a product with no sales history (`204`); a product referenced by sales history is archived instead (`204`). |
 
 ```json
 {
@@ -234,7 +157,7 @@ Membership responses include `id`, `storeId`, `userId`, `username`, `role`, `cre
 
 Product responses also include `archived` (`false` for the active catalogue) and `archivedAt` (`null` until archived).
 
-`GET /api/products` returns a `PageResponse`. `query` matches product name, barcode, or category (case-insensitive), and `category` narrows to one category (`Uncategorized` selects products with no category). `GET /api/products/archived` accepts the same filters and is limited to business owners, store admins, and stockers.
+`GET /api/products` returns a `PageResponse`. `query` matches product name, barcode, or category (case-insensitive), and `category` narrows to one category (`Uncategorized` selects products with no category). `GET /api/products/archived` accepts the same filters and is admin-only.
 
 Deleting a product with no sales history removes it permanently (along with any stock-adjustment logs for that product). Deleting a product referenced by `sale_items` archives it instead, preserving its row for historical invoices, returns, reports, and inventory history; archived products cannot be looked up by barcode for checkout or included in new sales. Use `POST /api/products/{id}/restore` to return it to the active catalogue.
 
@@ -242,8 +165,8 @@ Deleting a product with no sales history removes it permanently (along with any 
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `POST` | `/api/inventory/adjust` | Business owner, store admin, stocker | Apply a stock adjustment (`204`). |
-| `GET` | `/api/inventory/logs/product/{productId}?page=&size=` | Business owner, store admin, stocker | Paginated stock history for one product, newest first. |
+| `POST` | `/api/inventory/adjust` | Admin | Apply a stock adjustment (`204`). |
+| `GET` | `/api/inventory/logs/product/{productId}?page=&size=` | Signed-in | Paginated stock history for one product, newest first. |
 
 ```json
 {
@@ -260,12 +183,12 @@ Deleting a product with no sales history removes it permanently (along with any 
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/discounts?page=&size=` | Any active store role | Paginated discounts, newest first. |
-| `GET` | `/api/discounts/{id}` | Any active store role | Get one discount. |
-| `POST` | `/api/discounts` | Business owner, store admin | Create a scheduled discount (`201`). |
-| `PUT` | `/api/discounts/{id}` | Business owner, store admin | Replace a discount. |
-| `PATCH` | `/api/discounts/{id}/status` | Business owner, store admin | Enable/disable with `{ "active": false }`. |
-| `DELETE` | `/api/discounts/{id}` | Business owner, store admin | Delete a discount (`204`). |
+| `GET` | `/api/discounts?page=&size=` | Signed-in | Paginated discounts, newest first. |
+| `GET` | `/api/discounts/{id}` | Signed-in | Get one discount. |
+| `POST` | `/api/discounts` | Admin | Create a scheduled discount (`201`). |
+| `PUT` | `/api/discounts/{id}` | Admin | Replace a discount. |
+| `PATCH` | `/api/discounts/{id}/status` | Admin | Enable/disable with `{ "active": false }`. |
+| `DELETE` | `/api/discounts/{id}` | Admin | Delete a discount (`204`). |
 
 ```json
 {
@@ -284,12 +207,12 @@ Deleting a product with no sales history removes it permanently (along with any 
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `POST` | `/api/sales/checkout` | Business owner, store admin, cashier | Create a sale, deduct stock, and issue an invoice. |
-| `GET` | `/api/sales/lookup?query=` | Business owner, store admin, cashier | Find up to 20 invoices by partial invoice number. |
-| `GET` | `/api/sales/{id}` | Business owner, store admin, cashier | Get a sale by ID. |
-| `GET` | `/api/sales/invoice/{invoiceNumber}` | Business owner, store admin, cashier | Get a sale by invoice number (for reprints). |
-| `GET` | `/api/sales?from=&to=&page=&size=` | Business owner, store admin | Paginated sales report, newest first. |
-| `POST` | `/api/sales/{id}/void` | Business owner, store admin | Void a sale and restore its stock. |
+| `POST` | `/api/sales/checkout` | Signed-in | Create a sale, deduct stock, and issue an invoice. |
+| `GET` | `/api/sales/lookup?query=` | Signed-in | Find up to 20 invoices by partial invoice number. |
+| `GET` | `/api/sales/{id}` | Signed-in | Get a sale by ID. |
+| `GET` | `/api/sales/invoice/{invoiceNumber}` | Signed-in | Get a sale by invoice number (for reprints). |
+| `GET` | `/api/sales?from=&to=&page=&size=` | Admin | Paginated sales report, newest first. |
+| `POST` | `/api/sales/{id}/void` | Admin | Void a sale and restore its stock. |
 
 ### Checkout
 
@@ -321,7 +244,7 @@ Idempotency-Key: 3f6c1d2e-8b4a-4c1f-9d7e-2a5b6c7d8e9f
 - Legacy single-payment checkout is still supported: send `"paymentMethod": "CASH"` (or `UPI`/`CARD`) instead of `payments`. If both are supplied, `payments` is authoritative. Each legacy request records one payment equal to the final total; zero-total sales record no payment row.
 - Every payment entry is persisted independently in `sale_payments` with its method, amount, creation timestamp, and sale association.
 
-The response is a `SaleResponse` with `id`, `invoiceNumber`, totals, GST split, `paymentMethod`, `payments`, `soldBy`, `createdAt`, `voided`, return counters, and line items. `payments` contains each stored payment's `id`, `method`, `amount`, and `createdAt` in creation order. `paymentMethod` is the legacy summary: it holds the method for single-method sales and is `null` when a sale is split across multiple methods. Supplier cost fields (`costPrice`, `purchaseTaxRate`, `itcEligible`) are intentionally omitted here and included only in the owner/store-admin sales report.
+The response is a `SaleResponse` with `id`, `invoiceNumber`, totals, GST split, `paymentMethod`, `payments`, `soldBy`, `createdAt`, `voided`, return counters, and line items. `payments` contains each stored payment's `id`, `method`, `amount`, and `createdAt` in creation order. `paymentMethod` is the legacy summary: it holds the method for single-method sales and is `null` when a sale is split across multiple methods. Supplier cost fields (`costPrice`, `purchaseTaxRate`, `itcEligible`) are intentionally omitted here and included only in the admin sales report.
 
 ### Sales report
 
@@ -344,14 +267,14 @@ Voiding is refused while the sale has a `PENDING` or `APPROVED` return, because 
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `POST` | `/api/sales/{saleId}/returns` | Business owner, store admin, cashier | Create a return. Cashier → `PENDING`; owner/store admin → auto-approved. |
-| `GET` | `/api/sales/{saleId}/returns` | Business owner, store admin, cashier | List returns for one invoice. |
-| `GET` | `/api/returns?status=&query=&page=&size=` | Business owner, store admin | Approval queue/history, newest first. |
-| `GET` | `/api/returns/report?from=&to=` | Business owner, store admin | Aggregated returns report. |
-| `GET` | `/api/returns/export?from=&to=&status=` | Business owner, store admin | Full return list for CSV export (not paginated). |
-| `GET` | `/api/returns/{id}` | Business owner, store admin | Return / credit-note detail. |
-| `POST` | `/api/returns/{id}/approve` | Business owner, store admin | Move stock and money, issue a credit note. |
-| `POST` | `/api/returns/{id}/reject` | Business owner, store admin | Reject and release the reservation. |
+| `POST` | `/api/sales/{saleId}/returns` | Signed-in | Create a return. Cashier → `PENDING`; admin → auto-approved. |
+| `GET` | `/api/sales/{saleId}/returns` | Signed-in | List returns for one invoice. |
+| `GET` | `/api/returns?status=&query=&page=&size=` | Admin | Approval queue/history, newest first. |
+| `GET` | `/api/returns/report?from=&to=` | Admin | Aggregated returns report. |
+| `GET` | `/api/returns/export?from=&to=&status=` | Admin | Full return list for CSV export (not paginated). |
+| `GET` | `/api/returns/{id}` | Admin | Return / credit-note detail. |
+| `POST` | `/api/returns/{id}/approve` | Admin | Move stock and money, issue a credit note. |
+| `POST` | `/api/returns/{id}/reject` | Admin | Reject and release the reservation. |
 
 ### Create a return
 
@@ -441,8 +364,8 @@ Notes:
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/settings/store` | Any active store role | Shop name, address, phone, state code, GSTIN. |
-| `PUT` | `/api/settings/store` | Business owner, store admin | Update shop details. |
+| `GET` | `/api/settings/store` | Signed-in | Shop name, address, phone, state code, GSTIN. |
+| `PUT` | `/api/settings/store` | Admin | Update shop details. |
 
 ```json
 {
@@ -460,8 +383,7 @@ Notes:
 
 | Enum | Values |
 |---|---|
-| `Role` | `ADMIN`, `CASHIER` (legacy account roles) |
-| `StoreRole` | `BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, `STOCKER` |
+| `Role` | `ADMIN`, `CASHIER` |
 | `PaymentMethod` | `CASH`, `UPI`, `CARD` |
 | `RefundMethod` | `CASH`, `UPI`, `CARD`, `ORIGINAL` |
 | `DiscountType` | `FIXED`, `PERCENTAGE` |

@@ -25,18 +25,18 @@ public class UserController {
     }
 
     @GetMapping
-    @PreAuthorize("@storeAuthorization.isBusinessOwner()")
+    @PreAuthorize("hasRole('ADMIN')")
     public List<UserResponse> listUsers() {
         return userService.listUsers();
     }
 
     /*
-     * Business-owner account edit. Returns the updated UserResponse (never
+     * Admin-only account edit. Returns the updated UserResponse (never
      * the password hash), 404 when the user does not exist, and 400 for
      * duplicate usernames, invalid roles, or invalid passwords.
      */
     @PutMapping("/{id}")
-    @PreAuthorize("@storeAuthorization.isBusinessOwner()")
+    @PreAuthorize("hasRole('ADMIN')")
     public UserResponse updateUser(
             @PathVariable Long id,
             @Valid @RequestBody UpdateUserRequest request

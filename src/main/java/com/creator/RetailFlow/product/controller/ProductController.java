@@ -27,7 +27,7 @@ public class ProductController {
         this.productService = productService;
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'STOCKER')")
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ProductResponse createProduct(
@@ -42,7 +42,6 @@ public class ProductController {
      * pseudo-category maps to products without a category). Archived
      * products are excluded.
      */
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER', 'STOCKER')")
     @GetMapping
     public PageResponse<ProductResponse> getProducts(
             @RequestParam(value = "query", defaultValue = "") String query,
@@ -60,11 +59,11 @@ public class ProductController {
     }
 
     /*
-     * Owner/admin/stocker archived listing, same filtering/pagination as the
+     * Admin-only archived listing, same filtering/pagination as the
      * active catalogue. This is how archived products stay visible
      * after deletion and can be selected for restore.
      */
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'STOCKER')")
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/archived")
     public PageResponse<ProductResponse> getArchivedProducts(
             @RequestParam(value = "query", defaultValue = "") String query,
@@ -81,7 +80,6 @@ public class ProductController {
         );
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER', 'STOCKER')")
     @GetMapping("/{id}")
     public ProductResponse getProductById(
             @PathVariable Long id
@@ -105,7 +103,6 @@ public class ProductController {
 
     // Active products only: archived barcodes must not resolve at the
     // checkout/POS lookup endpoint.
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER', 'STOCKER')")
     @GetMapping("/barcode/{barcode}")
     public ProductResponse getProductByBarcode(
             @PathVariable String barcode
@@ -113,7 +110,7 @@ public class ProductController {
         return productService.getProductByBarcode(barcode);
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'STOCKER')")
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{id}")
     public ProductResponse updateProduct(
             @PathVariable Long id,
@@ -126,7 +123,7 @@ public class ProductController {
      * Archives a product regardless of sales history. Idempotent: archiving
      * an already archived product returns its current representation.
      */
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'STOCKER')")
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/{id}/archive")
     public ProductResponse archiveProduct(
             @PathVariable Long id
@@ -138,7 +135,7 @@ public class ProductController {
      * Restores an archived product to the active catalogue. Idempotent:
      * restoring an active product returns it unchanged.
      */
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'STOCKER')")
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/{id}/restore")
     public ProductResponse restoreProduct(
             @PathVariable Long id
@@ -150,7 +147,7 @@ public class ProductController {
      * Deletes a product with no sales history; archives a product that
      * has sales history so invoices/returns keep their product reference.
      */
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'STOCKER')")
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteProduct(
