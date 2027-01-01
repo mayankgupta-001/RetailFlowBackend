@@ -22,7 +22,7 @@ public class InventoryController {
         this.inventoryService = inventoryService;
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'STOCKER')")
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/adjust")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void adjustStock(
@@ -31,7 +31,6 @@ public class InventoryController {
         inventoryService.adjustStock(request);
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'STOCKER')")
     @GetMapping("/logs/product/{productId}")
     public PageResponse<InventoryLogResponse> getProductInventoryHistory(
             @PathVariable Long productId,

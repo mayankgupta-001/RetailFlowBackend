@@ -1,6 +1,5 @@
 package com.creator.RetailFlow.sale.controller;
 
-import com.creator.RetailFlow.auth.service.StoreAuthorizationService;
 import com.creator.RetailFlow.common.dto.PageResponse;
 import com.creator.RetailFlow.sale.dto.CreateReturnRequest;
 import com.creator.RetailFlow.sale.dto.RejectReturnRequest;
@@ -40,24 +39,20 @@ public class ReturnController {
 
     private final ReturnService returnService;
     private final ReturnReportService returnReportService;
-    private final StoreAuthorizationService storeAuthorizationService;
 
     public ReturnController(
             ReturnService returnService,
-            ReturnReportService returnReportService,
-            StoreAuthorizationService storeAuthorizationService
+            ReturnReportService returnReportService
     ) {
         this.returnService = returnService;
         this.returnReportService = returnReportService;
-        this.storeAuthorizationService = storeAuthorizationService;
     }
 
     /*
-     * Open to owners, store admins, and cashiers. A cashier's request
-     * waits in PENDING; an owner/store-admin request is approved
-     * immediately because that role can approve returns.
+     * Open to any signed-in user. A cashier's request waits in PENDING
+     * for an admin; an admin's request is approved immediately because
+     * the admin is the approver.
      */
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER')")
     @PostMapping("/sales/{saleId}/returns")
     public ResponseEntity<ReturnResponse> create(
             @PathVariable Long saleId,
@@ -70,8 +65,7 @@ public class ReturnController {
     ) {
 
         String createdBy = authentication.getName();
-        boolean approveImmediately = storeAuthorizationService
-                .isCurrentRoleIn("BUSINESS_OWNER", "STORE_ADMIN");
+        boolean approveImmediately = isAdmin(authentication);
         String key = normalizeIdempotencyKey(idempotencyKey);
 
         SaleReturn saleReturn;
@@ -107,7 +101,6 @@ public class ReturnController {
         return ResponseEntity.ok(toResponse(saleReturn));
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER')")
     @GetMapping("/sales/{saleId}/returns")
     public List<ReturnResponse> getForSale(@PathVariable Long saleId) {
 
@@ -118,12 +111,12 @@ public class ReturnController {
     }
 
     /*
-     * Owner/store-admin approval queue / history. Without a status, every return is
+     * Admin approval queue / history. Without a status, every return is
      * listed newest first; the UI passes status=PENDING for the queue.
      * Paginated so the payload stays bounded no matter how many returns
      * the shop has recorded.
      */
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/returns")
     public PageResponse<ReturnResponse> getReturns(
             @RequestParam(value = "status", required = false)
@@ -161,9 +154,9 @@ public class ReturnController {
 
     /*
      * Refunds by method, reason, product, cashier and day for one date
-     * window. Owner/store-admin only: it exposes cost and margin data.
+     * window. Admin-only: it exposes cost and margin data.
      */
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/returns/report")
     public ReturnsReportResponse getReport(
             @RequestParam("from")
@@ -181,7 +174,7 @@ public class ReturnController {
      * Full return list for the CSV export. The frontend formats the rows
      * so the file matches the on-screen report exactly.
      */
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/returns/export")
     public List<ReturnResponse> exportReturns(
             @RequestParam("from")
@@ -200,13 +193,13 @@ public class ReturnController {
                 .toList();
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/returns/{id}")
     public ResponseEntity<ReturnResponse> getById(@PathVariable Long id) {
         return ResponseEntity.ok(toResponse(returnService.getById(id)));
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/returns/{id}/approve")
     public ResponseEntity<ReturnResponse> approve(
             @PathVariable Long id,
@@ -221,7 +214,7 @@ public class ReturnController {
         return ResponseEntity.ok(toResponse(saleReturn));
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/returns/{id}/reject")
     public ResponseEntity<ReturnResponse> reject(
             @PathVariable Long id,
@@ -261,6 +254,16 @@ public class ReturnController {
         }
 
         return key;
+    }
+
+    private boolean isAdmin(Authentication authentication) {
+
+        return authentication != null
+                && authentication.getAuthorities()
+                .stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(
+                        authority.getAuthority()
+                ));
     }
 
     private ReturnResponse toResponse(SaleReturn saleReturn) {

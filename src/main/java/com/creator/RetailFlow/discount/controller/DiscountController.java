@@ -24,9 +24,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /*
- * Reading discounts is open to every active store role so the checkout
- * screen can list applicable discounts. Managing them
- * (create/update/status/delete) is limited to owners and store admins.
+ * Reading discounts is open to any logged-in user (ADMIN or CASHIER)
+ * so the checkout screen can list applicable discounts. Managing them
+ * (create/update/status/delete) is ADMIN-only, per issue #15.
  */
 @RestController
 @RequestMapping("/api/discounts")
@@ -38,7 +38,7 @@ public class DiscountController {
         this.discountService = discountService;
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     public ResponseEntity<DiscountResponse> create(
             @Valid @RequestBody DiscountRequest request
@@ -49,7 +49,6 @@ public class DiscountController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER', 'STOCKER')")
     @GetMapping
     public PageResponse<DiscountResponse> list(
             @RequestParam(value = "page", defaultValue = "0") int page,
@@ -80,13 +79,12 @@ public class DiscountController {
         );
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER', 'STOCKER')")
     @GetMapping("/{id}")
     public DiscountResponse get(@PathVariable Long id) {
         return DiscountResponse.from(discountService.get(id));
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{id}")
     public DiscountResponse update(
             @PathVariable Long id,
@@ -97,7 +95,7 @@ public class DiscountController {
         );
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @PatchMapping("/{id}/status")
     public DiscountResponse patchStatus(
             @PathVariable Long id,
@@ -108,7 +106,7 @@ public class DiscountController {
         );
     }
 
-    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         discountService.delete(id);
