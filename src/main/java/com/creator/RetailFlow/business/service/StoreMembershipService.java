@@ -184,6 +184,9 @@ public class StoreMembershipService {
         }
 
         if (membership.getRole() == StoreRole.STORE_ADMIN) {
+            if (!store.isActive()) {
+                throw new AccessDeniedException("Store is inactive");
+            }
             return ActorAccess.STORE_ADMIN;
         }
 

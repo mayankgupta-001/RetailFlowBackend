@@ -32,7 +32,7 @@ invoice_counter, credit_note_counter (singleton rows)
 
 `sales → sale_items`, `sales → sale_payments`, and `sale_returns → sale_return_items` cascade on delete. `sale_items`, `sale_payments`, and `sale_return_items` are append-only history: sale items and payments snapshot the issued sale and are never rewritten, while `sale_items` and `sale_return_items` reference products/sales without cascade so history cannot silently disappear. Products with sales history are archived rather than deleted; products with no sales history can be hard-deleted after their `inventory_logs` rows are removed.
 
-`businesses → stores → store_memberships` is the multi-store foundation (V23). Store-scoped associations on products, inventory, sales, returns, and settings are added by follow-up migrations, so those legacy tables remain untouched for now.
+`businesses → stores → store_memberships` is the multi-store foundation (V23). Store-scoped associations on products, inventory, sales, returns, and settings are added by follow-up migrations, so those legacy tables stay untouched by the foundation and authorization changes.
 
 ## Tables
 
@@ -43,7 +43,7 @@ invoice_counter, credit_note_counter (singleton rows)
 | `id` | `BIGSERIAL` primary key. |
 | `username` | Unique, required. |
 | `password_hash` | BCrypt hash. |
-| `role` | `ADMIN` or `CASHIER` (`CHECK`). |
+| `role` | Legacy account role: `ADMIN` or `CASHIER` (`CHECK`). Kept for backward compatibility and account-management responses; runtime store authorization uses business ownership and `store_memberships`. |
 
 ### `businesses`
 
@@ -78,7 +78,9 @@ V23 creates a default business and store from the first `store_settings` row. Th
 | `role` | `BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, or `STOCKER` (`CHECK`). |
 | `created_at`, `updated_at` | Timestamps. |
 
-A user has at most one membership per store via `UNIQUE (user_id, store_id)`, while the same user can hold different roles at different stores. Existing accounts are migrated onto the default store: `ADMIN` becomes `BUSINESS_OWNER`, `CASHIER` becomes `CASHIER`. Creating a store through the stores API also creates a `BUSINESS_OWNER` membership for the business owner. Account-level legacy `app_users.role` stays unchanged until authentication moves to store context.
+A user has at most one membership per store via `UNIQUE (user_id, store_id)`, while the same user can hold different roles at different stores. Existing accounts are migrated onto the default store: `ADMIN` becomes `BUSINESS_OWNER`, `CASHIER` becomes `CASHIER`. Creating a store through the stores API also creates a `BUSINESS_OWNER` membership for the business owner. Account-level legacy `app_users.role` stays unchanged.
+
+Authorization reads memberships live rather than baking them into tokens. Business ownership through `businesses.owner_user_id` is authoritative and grants `BUSINESS_OWNER` on every store in that business even without a membership row; explicit membership roles grant the corresponding store role. Inactive stores (`stores.active = false`) remain readable in `/api/auth/me` context but cannot be selected for operational endpoints or store-admin membership management. These are runtime rules only; issue #60 requires no schema change.
 
 ### `products`
 
@@ -269,7 +271,7 @@ Older migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), whic
 - Non-blank checks on business, store name, and store code.
 - Positive checks on sale/return quantities and `sale_payments.amount`; `sale_payments.payment_method` is limited to `CASH`/`UPI`/`CARD`.
 - `discounts.end_at >= start_at`.
-- `app_users.role` limited to `ADMIN`/`CASHIER`; `store_memberships.role` limited to `BUSINESS_OWNER`/`STORE_ADMIN`/`CASHIER`/`STOCKER`.
+- `app_users.role` limited to `ADMIN`/`CASHIER` (legacy compatibility); `store_memberships.role` limited to `BUSINESS_OWNER`/`STORE_ADMIN`/`CASHIER`/`STOCKER`.
 - Singleton counters: `id = 1`.
 
 Business rules that need more context — stock availability, over-return prevention, void guards, refund math — live in the service layer and are covered by tests.

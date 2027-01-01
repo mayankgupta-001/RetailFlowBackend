@@ -5,6 +5,7 @@ import com.creator.RetailFlow.auth.entity.Role;
 import com.creator.RetailFlow.auth.entity.User;
 import com.creator.RetailFlow.auth.repository.UserRepository;
 import com.creator.RetailFlow.auth.service.JwtService;
+import com.creator.RetailFlow.auth.service.StoreAuthorizationService;
 import com.creator.RetailFlow.exception.GlobalExceptionHandler;
 import com.creator.RetailFlow.exception.InvalidCredentialsException;
 import org.junit.jupiter.api.Test;
@@ -23,8 +24,14 @@ class AuthControllerTest {
     private final UserRepository userRepository = mock(UserRepository.class);
     private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
     private final JwtService jwtService = mock(JwtService.class);
-    private final AuthController controller =
-            new AuthController(userRepository, passwordEncoder, jwtService);
+    private final StoreAuthorizationService storeAuthorizationService =
+            mock(StoreAuthorizationService.class);
+    private final AuthController controller = new AuthController(
+            userRepository,
+            passwordEncoder,
+            jwtService,
+            storeAuthorizationService
+    );
 
     @Test
     void unknownUsernameIsRejectedWith401() {
