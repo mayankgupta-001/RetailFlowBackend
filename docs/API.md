@@ -5,7 +5,7 @@ Base URL: `http://localhost:8080` (or your deployment URL). All request and resp
 ## Conventions
 
 - **Authentication** — send `Authorization: Bearer <token>` on every request except the public endpoints listed below.
-- **Store context** — product, inventory, sales, returns, discount, and settings endpoints are store-scoped. Select a store with an optional `X-Store-Id` header, a `storeId` query parameter, or a `storeId` path variable. If more than one is supplied they must agree. Every supplied ID must identify an active store the signed-in account is authorized to use; cross-store, cross-business, inactive, or malformed IDs return `403`. When no ID is supplied, the lowest-ID active authorized store is selected deterministically.
+- **Store context** — product, inventory, sales, returns, discount, and settings endpoints are store-scoped. Select a store with an optional `X-Store-Id` header, a `storeId` query parameter, or a `storeId` path variable. If more than one is supplied they must agree. Every supplied ID must identify an active store the signed-in account is authorized to use; cross-store, cross-business, inactive, or malformed IDs return `403`. When no ID is supplied, the lowest-ID active authorized store is selected deterministically. Product definitions form a shared business-level catalogue, while stock quantities, low-stock checks, stock adjustments, inventory logs, and checkout deductions always use the selected store.
 - **Roles** — `ADMIN` and `CASHIER` remain legacy account roles in the login response for compatibility. Authorization uses the signed-in account's live store memberships and roles (`BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, `STOCKER`). See [Store-level authorization](#store-level-authorization).
 - **Errors** — failures return a JSON object with a single `error` message:
 
@@ -204,7 +204,8 @@ Membership responses include `id`, `storeId`, `userId`, `username`, `role`, `cre
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `POST` | `/api/products` | Business owner, store admin, stocker | Create a product (`201`). |
-| `GET` | `/api/products?query=&category=&page=&size=` | Any active store role | Paginated active products, sorted by name. Archived products are excluded. |
+| `GET` | `/api/products?query=&category=&lowStock=&page=&size=` | Any active store role | Paginated active products for the caller's business, sorted by name. Stock and optional `lowStock` filtering use the selected store. Archived products are excluded. |
+| `GET` | `/api/products/low-stock?query=&category=&page=&size=` | Any active store role | Paginated active products at or below their minimum stock in the selected store. |
 | `GET` | `/api/products/archived?query=&category=&page=&size=` | Business owner, store admin, stocker | Paginated archived products, sorted by name. |
 | `GET` | `/api/products/{id}` | Any active store role | Get one product (archived products remain readable). |
 | `GET` | `/api/products/barcode/{barcode}` | Any active store role | Find an active product by barcode; archived products return `404`. |
@@ -232,18 +233,18 @@ Membership responses include `id`, `storeId`, `userId`, `username`, `role`, `cre
 
 `barcode` is generated when omitted. `sellingPrice` and `costPrice` are GST-inclusive; `costPrice`, when supplied, must be greater than zero. `taxRate` is the selling-side GST rate baked into `sellingPrice`; `purchaseTaxRate` is the independent purchase-side GST rate baked into `costPrice`. Both rates are 0–100, default to 0, and `itcEligible` defaults to false. On update (`PUT`), omitting `taxRate`, `purchaseTaxRate`, or `itcEligible` keeps the stored value. `hsnCode` is at most 8 characters.
 
-Product responses also include `archived` (`false` for the active catalogue) and `archivedAt` (`null` until archived).
+Product responses also include `archived` (`false` for the active catalogue), `archivedAt` (`null` until archived), `stock` for the selected store, and `storeId` for that selected store. A product is shared across every store in its business, but its `stock` is independent per store. Creating a product with `stock` sets only the selected store's opening stock; other stores see the shared product with stock `0` until adjusted or restocked there.
 
-`GET /api/products` returns a `PageResponse`. `query` matches product name, barcode, or category (case-insensitive), and `category` narrows to one category (`Uncategorized` selects products with no category). `GET /api/products/archived` accepts the same filters and is limited to business owners, store admins, and stockers.
+`GET /api/products` returns a `PageResponse`. `query` matches product name, barcode, or category (case-insensitive), and `category` narrows to one category (`Uncategorized` selects products with no category). `lowStock=true` filters the same listing to products whose stock in the selected store is less than or equal to their shared `minStock` threshold; a missing stock row is treated as `0`. `GET /api/products/low-stock` is a convenience endpoint for the same check and accepts the same `query`, `category`, and pagination parameters. `GET /api/products/archived` accepts the query/category filters and is limited to business owners, store admins, and stockers.
 
-Deleting a product with no sales history removes it permanently (along with any stock-adjustment logs for that product). Deleting a product referenced by `sale_items` archives it instead, preserving its row for historical invoices, returns, reports, and inventory history; archived products cannot be looked up by barcode for checkout or included in new sales. Use `POST /api/products/{id}/restore` to return it to the active catalogue.
+Deleting a product with no sales history removes it permanently (along with its per-store inventory rows and any stock-adjustment logs for that product). Deleting a product referenced by `sale_items` archives it instead, preserving its row for historical invoices, returns, reports, and inventory history; archived products cannot be looked up by barcode for checkout or included in new sales. Use `POST /api/products/{id}/restore` to return it to the active catalogue.
 
 ## Inventory
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `POST` | `/api/inventory/adjust` | Business owner, store admin, stocker | Apply a stock adjustment (`204`). |
-| `GET` | `/api/inventory/logs/product/{productId}?page=&size=` | Business owner, store admin, stocker | Paginated stock history for one product, newest first. |
+| `POST` | `/api/inventory/adjust` | Business owner, store admin, stocker | Apply a stock adjustment to the selected store (`204`). |
+| `GET` | `/api/inventory/logs/product/{productId}?page=&size=` | Business owner, store admin, stocker | Paginated stock history for one product in the selected store, newest first. |
 
 ```json
 {
@@ -254,7 +255,9 @@ Deleting a product with no sales history removes it permanently (along with any 
 }
 ```
 
-`type` is `STOCK_IN`, `STOCK_OUT`, `ADJUSTMENT`, or `DAMAGE`. Quantity must be positive.
+`type` is `STOCK_IN`, `STOCK_OUT`, `ADJUSTMENT`, or `DAMAGE`. Quantity must be positive. Adjustments affect only the selected store's stock for that product; the shared product definition is unchanged and other stores' stock is untouched. An adjustment creates the selected store's inventory row when it does not exist yet (starting from stock `0`). Stock-in from purchase receipts must post through this selected-store inventory path so received quantities land in the receiving store only.
+
+Each log entry includes `storeId`, the store whose stock moved. `GET /api/inventory/logs/product/{productId}` returns only logs for that product and the selected store. A product outside the caller's business returns `404`.
 
 ## Discounts
 
@@ -319,7 +322,7 @@ Idempotency-Key: 3f6c1d2e-8b4a-4c1f-9d7e-2a5b6c7d8e9f
 - To apply a scheduled discount, send `"discount": 0, "discountId": 3`. The backend resolves and validates the value; the client cannot dictate it.
 - `payments` accepts one or more entries, each with `method` (`CASH`, `UPI`, or `CARD`) and `amount`. Every amount must be greater than `0` with at most two decimal places, and the sum must equal the final sale total after discount and GST. Missing, empty, invalid, underpaid, or overpaid payment lists return `400`.
 - Legacy single-payment checkout is still supported: send `"paymentMethod": "CASH"` (or `UPI`/`CARD`) instead of `payments`. If both are supplied, `payments` is authoritative. Each legacy request records one payment equal to the final total; zero-total sales record no payment row.
-- Every payment entry is persisted independently in `sale_payments` with its method, amount, creation timestamp, and sale association.
+- Every payment entry is persisted independently in `sale_payments` with its method, amount, creation timestamp, and sale association. Stock validation and deduction use the selected store's inventory only; a product with insufficient stock in that store is rejected with `400`, even if another store has stock available.
 
 The response is a `SaleResponse` with `id`, `invoiceNumber`, totals, GST split, `paymentMethod`, `payments`, `soldBy`, `createdAt`, `voided`, return counters, and line items. `payments` contains each stored payment's `id`, `method`, `amount`, and `createdAt` in creation order. `paymentMethod` is the legacy summary: it holds the method for single-method sales and is `null` when a sale is split across multiple methods. Supplier cost fields (`costPrice`, `purchaseTaxRate`, `itcEligible`) are intentionally omitted here and included only in the owner/store-admin sales report.
 
@@ -338,7 +341,7 @@ Returns a `PageResponse` of sales. Each line includes `costPrice`, `purchaseTaxR
 
 ### Voiding
 
-Voiding is refused while the sale has a `PENDING` or `APPROVED` return, because an approved return may already have restocked units.
+Voiding is refused while the sale has a `PENDING` or `APPROVED` return, because an approved return may already have restocked units. Voiding restores stock to the selected store and writes its inventory logs there.
 
 ## Returns and refunds
 
@@ -381,7 +384,7 @@ Content-Type: application/json
 POST /api/returns/57/approve
 ```
 
-Approval restocks by default, writes off damaged units, and assigns a credit note number in the form `CN-<FY>-<serial>` (e.g. `CN-26-27-0001`).
+Approval restocks by default into the selected store's inventory, writes off damaged units there, and assigns a credit note number in the form `CN-<FY>-<serial>` (e.g. `CN-26-27-0001`). The inventory log identifies that store.
 
 ```http
 POST /api/returns/57/reject

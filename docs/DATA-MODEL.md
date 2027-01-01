@@ -28,11 +28,16 @@ discounts (standalone, referenced by checkout request)
 store_settings (legacy single-store identity; copied into the default store by V23)
 checkout_idempotency 1 ─── 1 sales
 invoice_counter, credit_note_counter (singleton rows)
+
+V24 additions:
+businesses 1 ── * products (shared catalogue)
+products   1 ── * store_inventory * ── 1 stores
+products   1 ── * inventory_logs    * ── 1 stores
 ```
 
-`sales → sale_items`, `sales → sale_payments`, and `sale_returns → sale_return_items` cascade on delete. `sale_items`, `sale_payments`, and `sale_return_items` are append-only history: sale items and payments snapshot the issued sale and are never rewritten, while `sale_items` and `sale_return_items` reference products/sales without cascade so history cannot silently disappear. Products with sales history are archived rather than deleted; products with no sales history can be hard-deleted after their `inventory_logs` rows are removed.
+`sales → sale_items`, `sales → sale_payments`, and `sale_returns → sale_return_items` cascade on delete. `sale_items`, `sale_payments`, and `sale_return_items` are append-only history: sale items and payments snapshot the issued sale and are never rewritten, while `sale_items` and `sale_return_items` reference products/sales without cascade so history cannot silently disappear. Products with sales history are archived rather than deleted; products with no sales history can be hard-deleted after their `store_inventory` and `inventory_logs` rows are removed.
 
-`businesses → stores → store_memberships` is the multi-store foundation (V23). Store-scoped associations on products, inventory, sales, returns, and settings are added by follow-up migrations, so those legacy tables stay untouched by the foundation and authorization changes.
+`businesses → stores → store_memberships` is the multi-store foundation (V23). V24 makes products business-scoped and moves stock into `store_inventory`, so the same product is shared by every store in a business while each store keeps an independent quantity. `inventory_logs.store_id` records which store each stock movement belongs to. Store associations on sales, returns, and settings remain for follow-up multi-store work (#62).
 
 ## Tables
 
@@ -87,12 +92,12 @@ Authorization reads memberships live rather than baking them into tokens. Busine
 | Column | Notes |
 |---|---|
 | `id` | `BIGSERIAL` primary key. |
+| `business_id` | Required FK to `businesses`; indexed. Products are a shared catalogue within one business. |
 | `name` | Required. |
 | `barcode` | Unique, required. Generated when the client omits it. |
 | `selling_price` | `NUMERIC(12,2)`, tax-inclusive (selling GST), ≥ 0. |
 | `cost_price` | `NUMERIC(12,2)`, nullable, tax-inclusive (purchase GST), ≥ 0 when present. |
-| `stock` | Integer, ≥ 0. |
-| `min_stock` | Integer, ≥ 0; drives low-stock views. |
+| `min_stock` | Integer, ≥ 0; shared low-stock threshold compared with each store's own stock. |
 | `category` | Optional. |
 | `tax_rate` | Selling-side GST rate baked into `selling_price`, `NUMERIC(5,2)`, 0–100. |
 | `purchase_tax_rate` | Purchase-side GST rate baked into `cost_price`, `NUMERIC(5,2)`, 0–100, default 0. Independent of `tax_rate`. |
@@ -102,19 +107,32 @@ Authorization reads memberships live rather than baking them into tokens. Busine
 | `archived_at` | Timestamp when archived; null while active. |
 | `created_at`, `updated_at` | Timestamps. |
 
+### `store_inventory`
+
+| Column | Notes |
+|---|---|
+| `id` | `BIGSERIAL` primary key. |
+| `store_id` | Required FK to `stores`. |
+| `product_id` | Required FK to `products`; indexed. |
+| `stock` | Integer, ≥ 0 (`CHECK`), default 0. A missing row for a store/product pair means stock 0. |
+| `created_at`, `updated_at` | Timestamps. |
+
+One row per store/product via `UNIQUE (store_id, product_id)`. Stock belongs to the store, not the shared product, so adjustments and checkouts affect only the selected store. V24 copies each legacy `products.stock` value into the default store's row before dropping `products.stock`, preserving existing quantities. Hard-deleting a product removes its `store_inventory` rows first.
+
 ### `inventory_logs`
 
 | Column | Notes |
 |---|---|
 | `id` | `BIGSERIAL` primary key. |
 | `product_id` | FK to `products`. |
+| `store_id` | Required FK to `stores`; indexed, and indexed with `product_id` for per-store history queries. |
 | `type` | `STOCK_IN`, `STOCK_OUT`, `ADJUSTMENT`, or `DAMAGE`. |
 | `quantity` | Positive integer; direction is implied by `type`. |
 | `previous_stock`, `new_stock` | Stock before/after the change. |
 | `reason` | Optional text (sale, return, supplier delivery, …). |
 | `created_at` | Timestamp. |
 
-`DAMAGE` is used for damaged returns: it records the audit event without changing stock.
+`DAMAGE` is used for damaged returns: it records the audit event without changing stock. Each log belongs to the store whose stock moved; V24 backfills existing legacy logs to the default store.
 
 ### `sales`
 
@@ -261,12 +279,13 @@ Both tables are seeded with the current financial year, so the first document af
 | V21 | Product archiving columns (`archived`, `archived_at`) and index; existing products default to active |
 | V22 | `sale_payments` table and index; backfills historical payments from `sales` and makes `sales.payment_method` nullable |
 | V23 | `businesses`, `stores`, and `store_memberships` tables with constraints/indexes; seeds a default business/store and migrates existing users into default-store memberships |
+| V24 | Adds `products.business_id`, creates `store_inventory`, adds `inventory_logs.store_id`, migrates legacy stock and logs to the default store, and drops `products.stock` |
 
-Older migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why most tests use Hibernate-generated H2 schemas instead of running Flyway. `MultiStoreMigrationTest` baselines H2 at V22 and runs the actual V23 script against a legacy schema to guard its data migration and constraints.
+Older migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why most tests use Hibernate-generated H2 schemas instead of running Flyway. `MultiStoreMigrationTest` baselines H2 at V22 and runs the actual V23 and V24 scripts against a legacy schema to guard their data migration and constraints.
 
 ## Invariants enforced by the database
 
-- Unique: `products.barcode`, `sales.invoice_number`, `sale_returns.return_number`, `sale_returns.credit_note_number`, `app_users.username`, `checkout_idempotency.sale_id`, non-null `sale_returns.idempotency_key`, `stores (business_id, code)`, and `store_memberships (user_id, store_id)`.
+- Unique: `products.barcode`, `sales.invoice_number`, `sale_returns.return_number`, `sale_returns.credit_note_number`, `app_users.username`, `checkout_idempotency.sale_id`, non-null `sale_returns.idempotency_key`, `stores (business_id, code)`, `store_memberships (user_id, store_id)`, and `store_inventory (store_id, product_id)`.
 - Non-negative checks on prices, totals, refunds, stock, counters, and discount values.
 - Non-blank checks on business, store name, and store code.
 - Positive checks on sale/return quantities and `sale_payments.amount`; `sale_payments.payment_method` is limited to `CASH`/`UPI`/`CARD`.

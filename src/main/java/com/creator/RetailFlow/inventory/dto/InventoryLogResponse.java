@@ -14,6 +14,7 @@ public class InventoryLogResponse {
     private final Integer newStock;
     private final String reason;
     private final LocalDateTime createdAt;
+    private final Long storeId;
 
     public InventoryLogResponse(
             Long id,
@@ -25,6 +26,30 @@ public class InventoryLogResponse {
             String reason,
             LocalDateTime createdAt
     ) {
+        this(
+                id,
+                productId,
+                type,
+                quantity,
+                previousStock,
+                newStock,
+                reason,
+                createdAt,
+                null
+        );
+    }
+
+    public InventoryLogResponse(
+            Long id,
+            Long productId,
+            InventoryTransactionType type,
+            Integer quantity,
+            Integer previousStock,
+            Integer newStock,
+            String reason,
+            LocalDateTime createdAt,
+            Long storeId
+    ) {
         this.id = id;
         this.productId = productId;
         this.type = type;
@@ -33,6 +58,7 @@ public class InventoryLogResponse {
         this.newStock = newStock;
         this.reason = reason;
         this.createdAt = createdAt;
+        this.storeId = storeId;
     }
 
     public Long getId() {
@@ -65,5 +91,9 @@ public class InventoryLogResponse {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public Long getStoreId() {
+        return storeId;
     }
 }

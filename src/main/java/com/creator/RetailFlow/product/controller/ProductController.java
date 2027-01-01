@@ -47,11 +47,35 @@ public class ProductController {
     public PageResponse<ProductResponse> getProducts(
             @RequestParam(value = "query", defaultValue = "") String query,
             @RequestParam(value = "category", required = false) String category,
+            @RequestParam(value = "lowStock", defaultValue = "false")
+            boolean lowStock,
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size
     ) {
         return PageResponse.from(
                 productService.getProducts(
+                        query,
+                        category,
+                        lowStock,
+                        buildPageable(page, size)
+                )
+        );
+    }
+
+    /*
+     * Products whose stock in the selected store is at or below their
+     * configured minimum. Missing store inventory rows count as zero.
+     */
+    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER', 'STOCKER')")
+    @GetMapping("/low-stock")
+    public PageResponse<ProductResponse> getLowStockProducts(
+            @RequestParam(value = "query", defaultValue = "") String query,
+            @RequestParam(value = "category", required = false) String category,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size
+    ) {
+        return PageResponse.from(
+                productService.getLowStockProducts(
                         query,
                         category,
                         buildPageable(page, size)

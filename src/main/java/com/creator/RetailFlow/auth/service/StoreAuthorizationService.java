@@ -156,6 +156,36 @@ public class StoreAuthorizationService {
     }
 
     /**
+     * Service-facing variant used by store-scoped business logic.
+     *
+     * Strict JWT/session callers get the same validated active store as
+     * requireCurrentStore(). Legacy @WithMockUser tests and direct service
+     * calls without an authenticated store identity return null so callers
+     * can use the default single-store workspace, but any supplied store ID
+     * is still rejected because it cannot be validated against memberships.
+     */
+    public StoreAccessEntry resolveCurrentStoreOrNull() {
+
+        Authentication authentication = SecurityContextHolder.getContext()
+                .getAuthentication();
+
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+            ensureNoUnvalidatedStoreId();
+            return null;
+        }
+
+        AccessResolution resolution = resolveAuthentication();
+        if (resolution.strict()) {
+            return requireSelectedActiveStore(resolution);
+        }
+
+        ensureNoUnvalidatedStoreId();
+        return null;
+    }
+
+    /**
      * All effective store memberships for the current account, including
      * inactive stores. Intended for session/context responses; never use
      * this list to authorize a specific store operation.

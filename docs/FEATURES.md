@@ -13,7 +13,7 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 
 | Capability | BUSINESS_OWNER | STORE_ADMIN | CASHIER | STOCKER |
 |---|---|---|---|---|
-| Browse/search products, look up barcodes, view barcode images | Yes | Yes | Yes | Yes |
+| Browse/search products, view low-stock lists, look up barcodes, view barcode images | Yes | Yes | Yes | Yes |
 | Read discounts and store settings | Yes | Yes | Yes | Yes |
 | Checkout, look up/reprint invoices | Yes | Yes | Yes | No |
 | Create returns and list returns for an invoice | Yes | Yes | Yes | No |
@@ -28,19 +28,21 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 
 ## Products and barcodes
 
+- Products form a shared catalogue for the caller's business. Every active store sees the same product definitions, barcodes, prices, tax settings, and `minStock`, while each store keeps its own stock quantity. Creating a product with initial `stock` sets that quantity only in the selected store; other stores see it at zero until stocked there.
 - Business owners, store admins, and stockers create, update, delete, archive, and restore products. Any active store role can list the active catalogue, get by ID (archived products stay readable), or look up an active product by barcode (`GET /api/products/barcode/{barcode}`). The archived listing (`GET /api/products/archived`) is limited to owners, store admins, and stockers.
-- `GET /api/products` is paginated (default 20, `size` 1-100) and sorted by name. `query` matches name, barcode, or category case-insensitively. `category=Uncategorized` selects products with no category. Archived products are excluded; `GET /api/products/archived` uses the same filters and pagination.
-- Deleting a product with no sales history permanently removes it and any stock-adjustment logs that would block the foreign key. Deleting a product referenced by `sale_items` archives it instead (`archived=true`, `archivedAt` set): its row is kept so historical invoices, returns, reports, and inventory history keep working. Archived products are excluded from the active catalogue, barcode lookup, and new checkouts, and can be restored with `POST /api/products/{id}/restore`. `POST /api/products/{id}/archive` archives explicitly; both actions require an owner, store admin, or stocker role and are idempotent.
-- Product responses include `archived` and `archivedAt`.
+- `GET /api/products` is paginated (default 20, `size` 1-100), sorted by name, and returns the selected store's stock. `query` matches name, barcode, or category case-insensitively. `category=Uncategorized` selects products with no category. `lowStock=true` filters to products whose stock in the selected store is at or below `minStock`. `GET /api/products/low-stock` is a dedicated low-stock endpoint with the same query, category, and pagination options; a missing stock row for the selected store counts as zero. Archived products are excluded, and `GET /api/products/archived` uses the same query/category filters and pagination.
+- Deleting a product with no sales history permanently removes it along with its per-store inventory rows and stock-adjustment logs. Deleting a product referenced by `sale_items` archives it instead (`archived=true`, `archivedAt` set): its row is kept so historical invoices, returns, reports, and inventory history keep working. Archived products are excluded from the active catalogue, barcode lookup, and new checkouts, and can be restored with `POST /api/products/{id}/restore`. `POST /api/products/{id}/archive` archives explicitly; both actions require an owner, store admin, or stocker role and are idempotent.
+- Product responses include `archived`, `archivedAt`, `storeId` (the selected store), and `stock` for that store. Products from another business return `404` for reads and mutations.
 - Prices are GST-inclusive. `sellingPrice` carries the selling-side `taxRate`; optional `costPrice` carries an independent purchase-side `purchaseTaxRate` and `itcEligible` flag. Both rates are 0-100 and default to 0; `hsnCode` is at most 8 characters.
 - On product update, omitting `taxRate`, `purchaseTaxRate`, or `itcEligible` keeps the stored value. `barcode` is generated when omitted on create.
 - `GET /api/products/{id}/barcode-image` returns a PNG barcode generated with ZXing and is public so it can be used directly in an `<img>` tag.
 
 ## Inventory
 
-- Business owners, store admins, and stockers adjust stock with `POST /api/inventory/adjust` using `STOCK_IN` (add), `STOCK_OUT` (subtract), or `ADJUSTMENT` (set stock to the counted physical quantity). Quantity must be positive; stock can never go negative, and stock-in checks for integer overflow.
-- Automatic stock movements are written to the inventory log on checkout, voiding, and approved returns. Approved returns with `restocked=false` write a `DAMAGE` log without changing stock.
-- `GET /api/inventory/logs/product/{productId}` returns paginated stock history for business owners, store admins, and stockers, newest first (default 20, `size` 1-100), including type, quantity, previous/new stock, and reason.
+- Business owners, store admins, and stockers adjust stock with `POST /api/inventory/adjust` using `STOCK_IN` (add), `STOCK_OUT` (subtract), or `ADJUSTMENT` (set stock to the counted physical quantity). Adjustments affect only the selected store's inventory for that product; other stores stay unchanged. If the selected store has no inventory row yet, it starts from zero. Quantity must be positive; stock can never go negative, and stock-in checks for integer overflow.
+- Automatic stock movements are written to the inventory log on checkout, voiding, and approved returns for the selected store. Approved returns with `restocked=false` write a `DAMAGE` log against that store without changing stock.
+- `GET /api/inventory/logs/product/{productId}` returns paginated stock history for business owners, store admins, and stockers, newest first (default 20, `size` 1-100), including type, quantity, previous/new stock, reason, and `storeId`. Logs are filtered to the selected store, so one store's movements are not mixed into another's history.
+- Purchase receipts (future #42 work) must post received quantities as selected-store `STOCK_IN` adjustments so stock lands in the receiving store only.
 
 ## Scheduled discounts
 
@@ -50,13 +52,13 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 
 ## Checkout, GST, and invoices
 
-- `POST /api/sales/checkout` creates a sale, deducts stock, writes inventory logs, and issues an invoice in one transaction.
+- `POST /api/sales/checkout` creates a sale, validates and deducts stock from the selected store, writes store-specific inventory logs, and issues an invoice in one transaction.
 - Request fields: `items` (`productId` and `quantity`), `payments` (one or more `{ "method", "amount" }` entries), optional legacy `paymentMethod` (`CASH`, `UPI`, `CARD`), optional manual `discount` with `discountType` (`FIXED` default, or `PERCENTAGE`), or optional scheduled `discountId`.
 - Split payment: each payment entry must use `CASH`, `UPI`, or `CARD`, have an amount greater than `0` with at most two decimal places, and the amounts must sum exactly to the final sale total after discount and GST. Missing/empty payments, unknown methods, invalid amounts, underpayment, and overpayment are rejected with `400` before stock is touched.
 - If `payments` and `paymentMethod` are both supplied, `payments` is authoritative. Legacy `paymentMethod` requests still work and record one payment equal to the final total (none for a zero-total sale). Each payment is persisted independently in `sale_payments` with method, amount, timestamp, and sale association; sale details, invoice reads, lookup results, void responses, and the sales report all include the payment breakdown. `paymentMethod` remains the single-method summary and is `null` for splits across multiple methods.
 - The sale, payment rows, stock deductions, and inventory logs commit or roll back as one transaction.
 - Manual and scheduled discounts are mutually exclusive. A manual discount must be non-negative and at most `MAX_DISCOUNT_AMOUNT` (default `5000.00`). A percentage cannot exceed 100%, and the discount cannot exceed the subtotal. For a scheduled discount, send `"discount": 0` and `"discountId": <id>`.
-- Products are locked in ascending product-ID order and stock is validated inside the transaction, so concurrent checkouts cannot oversell. Archived products are rejected and cannot be added to a new sale, even when referenced directly by product ID.
+- Products are locked in ascending product-ID order, each selected store's inventory row is locked when stock moves, and selected-store stock is validated inside the transaction, so concurrent checkouts cannot oversell. A product with enough stock only in another store is rejected with `400`. Products from another business return `404`, and archived products cannot be added to a new sale even when referenced directly by product ID.
 - Prices are tax-inclusive. Per line, the backend splits the taxable value, tax, CGST, and SGST at the line's snapshot selling GST rate and rounds to paise. Sale lines snapshot product name, barcode, price, cost, purchase tax rate, ITC eligibility, selling tax rate, and HSN; later product edits never rewrite an issued invoice.
 - Invoice numbers are consecutive per Indian financial year (April 1 to March 31) in the form `INV-<FY>-<serial>` (e.g. `INV-26-27-0001`), using a locked singleton counter so concurrent checkouts cannot share a serial. Existing documents are never renumbered.
 - An optional `Idempotency-Key` header (1-64 characters) makes checkout retries safe. The same key with the same payload returns the original sale without creating duplicate payment rows; reusing it with a different cart, discount, or payment split is rejected with `400`. Split payment entries are hashed in canonical order, so reordered identical payments still replay the original sale.
@@ -68,13 +70,13 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 - A cashier's return is created as `PENDING` and moves no stock or money until an owner or store admin approves it. A return created by an owner or store admin is approved immediately in the same request.
 - Quantities are reserved and validated against pending and approved returns, so a line cannot be over-returned and another cashier cannot reserve the same units.
 - The refund is the post-discount, tax-inclusive value of the returned units with a proportional tax split, clamped to what remains so the last return of a line refunds the exact remaining amount.
-- `restocked=false` is for damaged goods: the customer is still refunded, stock is not increased, a `DAMAGE` inventory log is written, and reporting treats the cost as unrecovered.
+- `restocked=false` is for damaged goods: the customer is still refunded, stock is not increased, a `DAMAGE` inventory log is written for the selected store, and reporting treats the cost as unrecovered. Restocked returns add stock to the selected store's inventory.
 - `POST /api/returns/{id}/approve` restocks (or writes off damaged units) and assigns a credit note number `CN-<FY>-<serial>` (consecutive per financial year, e.g. `CN-26-27-0001`). `POST /api/returns/{id}/reject` releases the reservation; its optional body can carry `{ "reason": "..." }`.
 - Business owners, store admins, and cashiers can list returns for a sale. Owners and store admins can search the paginated queue/history (`GET /api/returns?status=&query=&page=&size=`), view one return, approve, or reject. Returns cannot be approved or rejected twice.
 
 ## Voiding
 
-- Business owners and store admins void a sale with `POST /api/sales/{id}/void`. Voiding locks the sale, restores the stock it consumed, writes inventory logs, and marks the sale voided while keeping it in history.
+- Business owners and store admins void a sale with `POST /api/sales/{id}/void`. Voiding locks the sale, restores the selected store's stock, writes store-specific inventory logs, and marks the sale voided while keeping it in history.
 - Voiding is refused when the sale has a `PENDING` or `APPROVED` return, because an approved return may already have restocked units. Voiding twice is also rejected.
 
 ## Reports and exports
@@ -102,7 +104,7 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 | Concern | Mechanism |
 |---|---|
 | Double checkout or double return request | `Idempotency-Key`, request hash, and database unique constraints |
-| Concurrent stock changes | Pessimistic row locks on products in sorted ID order |
+| Concurrent stock changes | Pessimistic row locks on products in sorted ID order, then the selected store's inventory row |
 | Duplicate invoice or credit-note serial | Locked singleton counter row held until commit |
 | Over-returning or approving twice | Reserved quantities, cached return counters, row locks, and status checks |
 | Void racing a return | Sale row lock and pending/approved return guard |
