@@ -1,6 +1,7 @@
 package com.creator.RetailFlow.sale.controller;
 
 import com.creator.RetailFlow.auth.service.StoreAuthorizationService;
+import com.creator.RetailFlow.business.entity.Store;
 import com.creator.RetailFlow.common.dto.PageResponse;
 import com.creator.RetailFlow.sale.dto.CreateReturnRequest;
 import com.creator.RetailFlow.sale.dto.RejectReturnRequest;
@@ -274,6 +275,14 @@ public class ReturnController {
         response.setInvoiceNumber(
                 saleReturn.getSale().getInvoiceNumber()
         );
+        Store store = saleReturn.getStore() != null
+                ? saleReturn.getStore()
+                : saleReturn.getSale().getStore();
+        if (store != null) {
+            response.setStoreId(store.getId());
+            response.setStoreName(store.getName());
+            response.setStoreCode(store.getCode());
+        }
         response.setStatus(saleReturn.getStatus());
         response.setReason(saleReturn.getReason());
         response.setRefundMethod(saleReturn.getRefundMethod());

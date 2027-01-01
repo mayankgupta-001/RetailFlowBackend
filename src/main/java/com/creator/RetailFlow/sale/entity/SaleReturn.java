@@ -1,5 +1,6 @@
 package com.creator.RetailFlow.sale.entity;
 
+import com.creator.RetailFlow.business.entity.Store;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -43,6 +44,14 @@ public class SaleReturn {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "sale_id", nullable = false)
     private Sale sale;
+
+    /*
+     * Store that owns the originating sale. Restocks always return units to
+     * this store, never whichever store happens to be selected later.
+     */
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "store_id", nullable = false)
+    private Store store;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -146,6 +155,14 @@ public class SaleReturn {
 
     public void setSale(Sale sale) {
         this.sale = sale;
+    }
+
+    public Store getStore() {
+        return store;
+    }
+
+    public void setStore(Store store) {
+        this.store = store;
     }
 
     public SaleReturnStatus getStatus() {

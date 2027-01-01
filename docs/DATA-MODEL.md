@@ -33,11 +33,15 @@ V24 additions:
 businesses 1 ── * products (shared catalogue)
 products   1 ── * store_inventory * ── 1 stores
 products   1 ── * inventory_logs    * ── 1 stores
+
+V25 additions:
+stores 1 ── * sales (store_id, originating/fulfilling store)
+stores 1 ── * sale_returns (store_id, originating sale's store)
 ```
 
 `sales → sale_items`, `sales → sale_payments`, and `sale_returns → sale_return_items` cascade on delete. `sale_items`, `sale_payments`, and `sale_return_items` are append-only history: sale items and payments snapshot the issued sale and are never rewritten, while `sale_items` and `sale_return_items` reference products/sales without cascade so history cannot silently disappear. Products with sales history are archived rather than deleted; products with no sales history can be hard-deleted after their `store_inventory` and `inventory_logs` rows are removed.
 
-`businesses → stores → store_memberships` is the multi-store foundation (V23). V24 makes products business-scoped and moves stock into `store_inventory`, so the same product is shared by every store in a business while each store keeps an independent quantity. `inventory_logs.store_id` records which store each stock movement belongs to. Store associations on sales, returns, and settings remain for follow-up multi-store work (#62).
+`businesses → stores → store_memberships` is the multi-store foundation (V23). V24 makes products business-scoped and moves stock into `store_inventory`, so the same product is shared by every store in a business while each store keeps an independent quantity. `inventory_logs.store_id` records which store each stock movement belongs to. V25 associates sales and sale returns with their originating store (`store_id`), so checkout, voiding, restocks, reports, and exports stay scoped to that store. Store settings remain a legacy global single-store identity for now. Purchase orders/receipts (issue #42) are not yet in the schema and must add required store associations when implemented; #62 does not duplicate purchasing tables.
 
 ## Tables
 
@@ -139,7 +143,8 @@ One row per store/product via `UNIQUE (store_id, product_id)`. Stock belongs to 
 | Column | Notes |
 |---|---|
 | `id` | `BIGSERIAL` primary key. |
-| `invoice_number` | Unique; `INV-<FY>-<serial>`. |
+| `invoice_number` | Unique; `INV-<FY>-<serial>`, installation-wide series shared across stores. |
+| `store_id` | Required FK to `stores`; indexed alone and with `created_at`. The store that fulfilled the sale and owns any void/return restock. V25 backfills historical sales to the default store (lowest store ID). |
 | `subtotal`, `discount`, `total` | Non-negative amounts. |
 | `payment_method` | Legacy summary, nullable. `CASH`, `UPI`, or `CARD` for single-method sales; `null` when the sale is split across multiple methods. The complete breakdown lives in `sale_payments`. |
 | `created_at` | Timestamp. |
@@ -185,8 +190,9 @@ One row per payment applied to a sale. A split-payment checkout records multiple
 |---|---|
 | `id` | `BIGSERIAL` primary key. |
 | `return_number` | Unique; `RR-<invoice>-<n>`. |
-| `credit_note_number` | Unique, null until approval; `CN-<FY>-<serial>`. |
+| `credit_note_number` | Unique, null until approval; `CN-<FY>-<serial>`, installation-wide series shared across stores. |
 | `sale_id` | FK to `sales`. |
+| `store_id` | Required FK to `stores`; indexed alone and with `created_at`. Retains the originating sale's store; approval restocks/writes off units in this store. V25 backfills historical returns from their sale's migrated store, with the default store as fallback. |
 | `status` | `PENDING`, `APPROVED`, `REJECTED`. |
 | `reason` | Optional customer reason (≤ 255). |
 | `refund_method` | `CASH`, `UPI`, `CARD`, `ORIGINAL`. |
@@ -280,12 +286,14 @@ Both tables are seeded with the current financial year, so the first document af
 | V22 | `sale_payments` table and index; backfills historical payments from `sales` and makes `sales.payment_method` nullable |
 | V23 | `businesses`, `stores`, and `store_memberships` tables with constraints/indexes; seeds a default business/store and migrates existing users into default-store memberships |
 | V24 | Adds `products.business_id`, creates `store_inventory`, adds `inventory_logs.store_id`, migrates legacy stock and logs to the default store, and drops `products.stock` |
+| V25 | Adds required `store_id` associations and indexes to `sales` and `sale_returns`, backfills historical sales to the default store and historical returns from their sale's store with default fallback, and enforces `NOT NULL`/foreign keys |
 
-Older migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why most tests use Hibernate-generated H2 schemas instead of running Flyway. `MultiStoreMigrationTest` baselines H2 at V22 and runs the actual V23 and V24 scripts against a legacy schema to guard their data migration and constraints.
+Older migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why most tests use Hibernate-generated H2 schemas instead of running Flyway. `MultiStoreMigrationTest` baselines H2 at V22 and runs the actual V23, V24, and V25 scripts against a legacy schema to guard their data migration and constraints.
 
 ## Invariants enforced by the database
 
 - Unique: `products.barcode`, `sales.invoice_number`, `sale_returns.return_number`, `sale_returns.credit_note_number`, `app_users.username`, `checkout_idempotency.sale_id`, non-null `sale_returns.idempotency_key`, `stores (business_id, code)`, `store_memberships (user_id, store_id)`, and `store_inventory (store_id, product_id)`.
+- Required store associations: `sales.store_id` and `sale_returns.store_id` are non-null foreign keys to `stores` (V25); a sale or return row cannot be inserted without an existing store.
 - Non-negative checks on prices, totals, refunds, stock, counters, and discount values.
 - Non-blank checks on business, store name, and store code.
 - Positive checks on sale/return quantities and `sale_payments.amount`; `sale_payments.payment_method` is limited to `CASH`/`UPI`/`CARD`.

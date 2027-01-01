@@ -26,22 +26,39 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
     Optional<Sale> findByIdForUpdate(@Param("id") Long id);
 
     // Eagerly fetch items with the sale so the controller can map the
-    // response without one extra query per sale (N+1).
-    @EntityGraph(attributePaths = "items")
+    // response without one extra query per sale (N+1). The store is loaded
+    // eagerly too because responses are mapped after the transaction closes.
+    @EntityGraph(attributePaths = {"items", "store"})
     Optional<Sale> findByInvoiceNumber(String invoiceNumber);
 
-    @EntityGraph(attributePaths = "items")
+    @EntityGraph(attributePaths = {"items", "store"})
     Optional<Sale> findWithItemsById(Long id);
 
     // Report listing: pages the sales WITHOUT joining items, so Spring
     // can paginate in the database. Items for the returned page are
     // loaded with one extra query by SaleService (see loadItemsForPage).
+    @EntityGraph(attributePaths = "store")
     Page<Sale> findByCreatedAtBetween(
             LocalDateTime start, LocalDateTime end, Pageable pageable
     );
 
-    @EntityGraph(attributePaths = "items")
+    @EntityGraph(attributePaths = "store")
+    Page<Sale> findByStore_IdAndCreatedAtBetween(
+            Long storeId,
+            LocalDateTime start,
+            LocalDateTime end,
+            Pageable pageable
+    );
+
+    @EntityGraph(attributePaths = {"items", "store"})
     List<Sale> findTop20ByInvoiceNumberContainingIgnoreCaseOrderByCreatedAtDesc(
             String invoiceNumber
     );
+
+    @EntityGraph(attributePaths = {"items", "store"})
+    List<Sale>
+            findTop20ByStore_IdAndInvoiceNumberContainingIgnoreCaseOrderByCreatedAtDesc(
+                    Long storeId,
+                    String invoiceNumber
+            );
 }

@@ -204,6 +204,80 @@ class MultiStoreMigrationTest {
     }
 
     @Test
+    void migratesLegacySalesAndReturnsToDefaultStore() throws Exception {
+
+        String url = "jdbc:h2:mem:multi_store_migration_v25;"
+                + "MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+
+        try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
+            createLegacySchema(connection);
+            seedLegacyData(connection);
+        }
+
+        migrateTo(url, "25");
+
+        try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
+            Statement statement = connection.createStatement();
+
+            long businessId = singleLong(statement,
+                    "SELECT id FROM businesses");
+            long storeId = singleLong(statement,
+                    "SELECT id FROM stores");
+            long saleStoreId = singleLong(statement,
+                    "SELECT store_id FROM sales WHERE id = 1");
+            long returnStoreId = singleLong(statement,
+                    "SELECT store_id FROM sale_returns WHERE id = 1");
+
+            assertThat(saleStoreId).isEqualTo(storeId);
+            assertThat(returnStoreId).isEqualTo(storeId);
+
+            // Existing invoice and return rows are preserved by the backfill.
+            assertThat(singleString(statement,
+                    "SELECT invoice_number FROM sales WHERE id = 1"))
+                    .isEqualTo("INV-1");
+            assertThat(singleString(statement,
+                    "SELECT return_number FROM sale_returns WHERE id = 1"))
+                    .isEqualTo("RR-INV-1-1");
+
+            // Store associations are mandatory and enforced by foreign keys.
+            assertThatThrownBy(() -> statement.executeUpdate(
+                    "INSERT INTO sales ("
+                            + "invoice_number, subtotal, total, payment_method"
+                            + ") VALUES ('INV-NO-STORE', 10.00, 10.00, 'CASH')"))
+                    .isInstanceOf(SQLException.class);
+            assertThatThrownBy(() -> statement.executeUpdate(
+                    "INSERT INTO sale_returns (return_number) "
+                            + "VALUES ('RR-NO-STORE')"))
+                    .isInstanceOf(SQLException.class);
+            assertThatThrownBy(() -> statement.executeUpdate(
+                    "INSERT INTO sales ("
+                            + "invoice_number, subtotal, total, payment_method, "
+                            + "store_id) VALUES "
+                            + "('INV-BAD-STORE', 10.00, 10.00, 'CASH', 999999)"))
+                    .isInstanceOf(SQLException.class);
+
+            // A second store can own its own sales independently while the
+            // historical sale stays attached to the default store.
+            statement.executeUpdate(
+                    "INSERT INTO stores (business_id, name, code) "
+                            + "VALUES (" + businessId + ", 'Branch', 'BRANCH')"
+            );
+            long branchStoreId = singleLong(statement,
+                    "SELECT id FROM stores WHERE code = 'BRANCH'");
+            statement.executeUpdate(
+                    "INSERT INTO sales ("
+                            + "invoice_number, subtotal, total, payment_method, "
+                            + "store_id) VALUES "
+                            + "('INV-BRANCH-1', 10.00, 10.00, 'CASH', "
+                            + branchStoreId + ")"
+            );
+            assertThat(singleLong(statement,
+                    "SELECT store_id FROM sales WHERE invoice_number = 'INV-BRANCH-1'"))
+                    .isEqualTo(branchStoreId);
+        }
+    }
+
+    @Test
     void createsFallbackDefaultRowsWhenLegacyTablesAreEmpty() throws Exception {
 
         String url = "jdbc:h2:mem:multi_store_migration_empty;"
@@ -296,13 +370,18 @@ class MultiStoreMigrationTest {
                         invoice_number VARCHAR(255) NOT NULL UNIQUE,
                         subtotal       NUMERIC(12, 2) NOT NULL,
                         total          NUMERIC(12, 2) NOT NULL,
-                        payment_method VARCHAR(50)   NOT NULL
+                        payment_method VARCHAR(50)   NOT NULL,
+                        created_at     TIMESTAMP NOT NULL
+                            DEFAULT CURRENT_TIMESTAMP
                     )
                     """);
             statement.execute("""
                     CREATE TABLE sale_returns (
                         id            BIGSERIAL PRIMARY KEY,
-                        return_number VARCHAR(64) NOT NULL UNIQUE
+                        return_number VARCHAR(64) NOT NULL UNIQUE,
+                        sale_id       BIGINT,
+                        created_at    TIMESTAMP NOT NULL
+                            DEFAULT CURRENT_TIMESTAMP
                     )
                     """);
             statement.execute("""
@@ -348,8 +427,8 @@ class MultiStoreMigrationTest {
                     ) VALUES (1, 'INV-1', 118.00, 118.00, 'CASH')
                     """);
             statement.executeUpdate("""
-                    INSERT INTO sale_returns (id, return_number)
-                    VALUES (1, 'RR-INV-1-1')
+                    INSERT INTO sale_returns (id, return_number, sale_id)
+                    VALUES (1, 'RR-INV-1-1', 1)
                     """);
             statement.executeUpdate("""
                     INSERT INTO discounts (id, name, active)
