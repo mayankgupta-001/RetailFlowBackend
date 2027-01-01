@@ -12,9 +12,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /*
- * Reading store details is open to any logged-in user because the
+ * Reading store details is open to every active store role because the
  * cashier's receipt needs the shop name, address and GSTIN. Editing
- * them is ADMIN-only, matching the discounts pattern.
+ * them is limited to owners and store admins, matching discounts.
  */
 @RestController
 @RequestMapping("/api/settings")
@@ -28,12 +28,13 @@ public class StoreSettingsController {
         this.storeSettingsService = storeSettingsService;
     }
 
+    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER', 'STOCKER')")
     @GetMapping("/store")
     public StoreSettingsResponse getStore() {
         return StoreSettingsResponse.from(storeSettingsService.get());
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
     @PutMapping("/store")
     public StoreSettingsResponse updateStore(
             @Valid @RequestBody StoreSettingsRequest request

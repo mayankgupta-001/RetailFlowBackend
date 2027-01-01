@@ -1,11 +1,13 @@
 package com.creator.RetailFlow.auth.controller;
 
+import com.creator.RetailFlow.auth.dto.AuthContextResponse;
 import com.creator.RetailFlow.auth.dto.LoginRequest;
 import com.creator.RetailFlow.auth.dto.LoginResponse;
 import com.creator.RetailFlow.auth.dto.RegisterRequest;
 import com.creator.RetailFlow.auth.entity.User;
 import com.creator.RetailFlow.auth.repository.UserRepository;
 import com.creator.RetailFlow.auth.service.JwtService;
+import com.creator.RetailFlow.auth.service.StoreAuthorizationService;
 import com.creator.RetailFlow.exception.InvalidCredentialsException;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -20,15 +22,23 @@ public class AuthController {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final StoreAuthorizationService storeAuthorizationService;
 
     public AuthController(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            JwtService jwtService
+            JwtService jwtService,
+            StoreAuthorizationService storeAuthorizationService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.storeAuthorizationService = storeAuthorizationService;
+    }
+
+    @GetMapping("/me")
+    public AuthContextResponse me() {
+        return storeAuthorizationService.currentContext();
     }
 
     @PostMapping("/login")
@@ -45,7 +55,7 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@storeAuthorization.isBusinessOwner()")
     @ResponseStatus(HttpStatus.CREATED)
     public void register(@Valid @RequestBody RegisterRequest request) {
         if (userRepository.existsByUsername(request.getUsername())) {

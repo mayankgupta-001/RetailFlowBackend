@@ -32,6 +32,7 @@ public class SaleController {
         this.saleService = saleService;
     }
 
+    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER')")
     @PostMapping("/checkout")
     public ResponseEntity<SaleResponse> checkout(
             @Valid @RequestBody CheckoutRequest request,
@@ -91,8 +92,9 @@ public class SaleController {
         return key;
     }
 
-    // Open to any logged-in user (ADMIN or CASHIER): finds past invoices by
+    // Open to owners, store admins, and cashiers: finds past invoices by
     // partial invoice number so they can be reprinted. Returns at most 20.
+    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER')")
     @GetMapping("/lookup")
     public List<SaleResponse> lookup(
             @RequestParam(value = "query", defaultValue = "") String query) {
@@ -102,26 +104,28 @@ public class SaleController {
                 .toList();
     }
 
+    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER')")
     @GetMapping("/{id}")
     public ResponseEntity<SaleResponse> getById(@PathVariable Long id) {
         Sale sale = saleService.getById(id);
         return ResponseEntity.ok(toResponse(sale));
     }
 
+    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER')")
     @GetMapping("/invoice/{invoiceNumber}")
     public ResponseEntity<SaleResponse> getByInvoiceNumber(@PathVariable String invoiceNumber) {
         Sale sale = saleService.getByInvoiceNumber(invoiceNumber);
         return ResponseEntity.ok(toResponse(sale));
     }
 
-    // Revenue reports stay ADMIN-only.
+    // Revenue reports stay limited to owners and store admins.
     //
     // Paginated so the payload stays bounded no matter how large the
     // date range is. Response shape: PageResponse
     // (content, page, size, totalElements, totalPages).
     //
     // Dates are ISO-8601, e.g. from=2026-01-01T00:00:00
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
     @GetMapping
     public PageResponse<SaleResponse> getSalesBetween(
             @RequestParam("from")
@@ -159,7 +163,7 @@ public class SaleController {
         return PageResponse.from(responsePage);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN')")
     @PostMapping("/{id}/void")
     public ResponseEntity<SaleResponse> voidSale(@PathVariable Long id) {
         Sale sale = saleService.voidSale(id);
@@ -171,9 +175,9 @@ public class SaleController {
     }
 
     /*
-     * Cost price is deliberately opt-in. Only the ADMIN sales report asks
-     * for it; checkout, invoice lookup and invoice reprints keep it out
-     * of the payload so cashiers never see supplier cost.
+     * Cost price is deliberately opt-in. Only the owner/store-admin sales
+     * report asks for it; checkout, invoice lookup and invoice reprints keep
+     * it out of the payload so cashiers never see supplier cost.
      */
     private SaleResponse toResponse(Sale sale, boolean includeCost) {
         SaleResponse response = new SaleResponse();
