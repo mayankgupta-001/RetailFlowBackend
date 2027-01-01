@@ -78,7 +78,7 @@ V23 creates a default business and store from the first `store_settings` row. Th
 | `role` | `BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, or `STOCKER` (`CHECK`). |
 | `created_at`, `updated_at` | Timestamps. |
 
-A user has at most one membership per store via `UNIQUE (user_id, store_id)`, while the same user can hold different roles at different stores. Existing accounts are migrated onto the default store: `ADMIN` becomes `BUSINESS_OWNER`, `CASHIER` becomes `CASHIER`. Creating a store through the stores API also creates a `BUSINESS_OWNER` membership for the business owner. Account-level legacy `app_users.role` stays unchanged until authentication moves to store context.
+A user has at most one membership per store via `UNIQUE (user_id, store_id)`, while the same user can hold different roles at different stores. Existing accounts are migrated onto the default store: `ADMIN` becomes `BUSINESS_OWNER`, `CASHIER` becomes `CASHIER`. Account-level legacy `app_users.role` stays unchanged until authentication moves to store context.
 
 ### `products`
 
