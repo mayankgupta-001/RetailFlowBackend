@@ -13,12 +13,6 @@ public interface InventoryLogRepository
 
     Page<InventoryLog> findByProductId(Long productId, Pageable pageable);
 
-    Page<InventoryLog> findByStore_IdAndProduct_Id(
-            Long storeId,
-            Long productId,
-            Pageable pageable
-    );
-
     /*
      * A permanently deleted product has no sales history, so its stock
      * adjustment rows exist only for that product and would otherwise

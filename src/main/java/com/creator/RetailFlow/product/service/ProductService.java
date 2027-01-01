@@ -1,12 +1,7 @@
 package com.creator.RetailFlow.product.service;
 
-import com.creator.RetailFlow.business.entity.Business;
-import com.creator.RetailFlow.business.service.StoreContext;
-import com.creator.RetailFlow.business.service.StoreContextService;
 import com.creator.RetailFlow.exception.ResourceNotFoundException;
-import com.creator.RetailFlow.inventory.entity.StoreInventory;
 import com.creator.RetailFlow.inventory.repository.InventoryLogRepository;
-import com.creator.RetailFlow.inventory.repository.StoreInventoryRepository;
 import com.creator.RetailFlow.product.dto.CreateProductRequest;
 import com.creator.RetailFlow.product.dto.ProductResponse;
 import com.creator.RetailFlow.product.dto.UpdateProductRequest;
@@ -25,11 +20,6 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.stream.Collectors;
 
 @Service
 public class ProductService {
@@ -39,27 +29,19 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final SaleItemRepository saleItemRepository;
     private final InventoryLogRepository inventoryLogRepository;
-    private final StoreInventoryRepository storeInventoryRepository;
-    private final StoreContextService storeContextService;
 
     public ProductService(
             ProductRepository productRepository,
             SaleItemRepository saleItemRepository,
-            InventoryLogRepository inventoryLogRepository,
-            StoreInventoryRepository storeInventoryRepository,
-            StoreContextService storeContextService
+            InventoryLogRepository inventoryLogRepository
     ) {
         this.productRepository = productRepository;
         this.saleItemRepository = saleItemRepository;
         this.inventoryLogRepository = inventoryLogRepository;
-        this.storeInventoryRepository = storeInventoryRepository;
-        this.storeContextService = storeContextService;
     }
 
-    @Transactional
     public ProductResponse createProduct(CreateProductRequest request) {
 
-        StoreContext context = resolveContext();
         String barcode = request.getBarcode();
 
         if (barcode == null || barcode.isBlank()) {
@@ -70,17 +52,11 @@ public class ProductService {
 
         Product product = new Product();
 
-        if (context != null) {
-            product.setBusiness(context.business());
-        }
-
-        int initialStock = request.getStock() == null ? 0 : request.getStock();
-
         product.setName(request.getName());
         product.setBarcode(barcode);
         product.setSellingPrice(request.getSellingPrice());
         product.setCostPrice(request.getCostPrice());
-        product.setStock(initialStock);
+        product.setStock(request.getStock());
         product.setMinStock(request.getMinStock());
         product.setCategory(request.getCategory());
         product.setTaxRate(
@@ -103,19 +79,7 @@ public class ProductService {
 
         Product savedProduct = productRepository.save(product);
 
-        if (context != null && storeInventoryRepository != null) {
-            StoreInventory inventory = new StoreInventory();
-            inventory.setStore(context.store());
-            inventory.setProduct(savedProduct);
-            inventory.setStock(initialStock);
-            storeInventoryRepository.save(inventory);
-        }
-
-        return mapToResponse(
-                savedProduct,
-                initialStock,
-                context == null ? null : context.storeId()
-        );
+        return mapToResponse(savedProduct);
     }
 
     private String generateUniqueBarcode() {
@@ -131,12 +95,13 @@ public class ProductService {
         );
     }
 
-    @Transactional
     public byte[] getBarcodeImage(Long id) {
-
-        StoreContext context = resolveContext();
-        Product product = findProductInContext(id, context);
-
+        Product product = productRepository.findById(id)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Product not found with id: " + id
+                        )
+                );
         try {
             return BarcodeImageGenerator.generatePng(product.getBarcode());
         } catch (IOException e) {
@@ -146,34 +111,7 @@ public class ProductService {
         }
     }
 
-    @Transactional
     public Page<ProductResponse> getProducts(
-            String query,
-            String category,
-            Pageable pageable
-    ) {
-        return getProducts(query, category, false, pageable);
-    }
-
-    @Transactional
-    public Page<ProductResponse> getProducts(
-            String query,
-            String category,
-            boolean lowStock,
-            Pageable pageable
-    ) {
-        return getProductsByArchiveState(
-                query,
-                category,
-                false,
-                lowStock,
-                pageable,
-                resolveContext()
-        );
-    }
-
-    @Transactional
-    public Page<ProductResponse> getLowStockProducts(
             String query,
             String category,
             Pageable pageable
@@ -182,15 +120,8 @@ public class ProductService {
                 query,
                 category,
                 false,
-                true,
-                pageable,
-                resolveContext()
+                pageable
         );
-    }
-
-    @Transactional
-    public Page<ProductResponse> getLowStockProducts(Pageable pageable) {
-        return getLowStockProducts(null, null, pageable);
     }
 
     /*
@@ -198,7 +129,6 @@ public class ProductService {
      * hidden from the active catalogue above but remain viewable and
      * restorable here.
      */
-    @Transactional
     public Page<ProductResponse> getArchivedProducts(
             String query,
             String category,
@@ -208,9 +138,7 @@ public class ProductService {
                 query,
                 category,
                 true,
-                false,
-                pageable,
-                resolveContext()
+                pageable
         );
     }
 
@@ -218,9 +146,7 @@ public class ProductService {
             String query,
             String category,
             boolean archived,
-            boolean lowStock,
-            Pageable pageable,
-            StoreContext context
+            Pageable pageable
     ) {
 
         String normalizedQuery = query == null ? "" : query.trim();
@@ -228,89 +154,22 @@ public class ProductService {
 
         Page<Product> products;
 
-        if (lowStock && context != null) {
-            String categoryMode;
-            String categoryValue;
-
-            if (normalizedCategory.isEmpty()
-                    || "All".equalsIgnoreCase(normalizedCategory)) {
-                categoryMode = "ALL";
-                categoryValue = "";
-            } else if ("Uncategorized".equalsIgnoreCase(
-                    normalizedCategory)) {
-                categoryMode = "UNCATEGORIZED";
-                categoryValue = "";
-            } else {
-                categoryMode = "CATEGORY";
-                categoryValue = normalizedCategory;
-            }
-
-            products = productRepository.findLowStockInStore(
-                    context.businessId(),
-                    context.storeId(),
-                    normalizedQuery,
-                    categoryMode,
-                    categoryValue,
-                    pageable
-            );
-        } else if (!normalizedQuery.isEmpty()) {
-            if (context != null) {
-                products = archived
-                        ? productRepository.searchArchivedInBusiness(
-                                context.businessId(),
-                                normalizedQuery,
-                                pageable
-                        )
-                        : productRepository.searchActiveInBusiness(
-                                context.businessId(),
-                                normalizedQuery,
-                                pageable
-                        );
-            } else {
-                products = archived
-                        ? productRepository.searchArchived(
-                                normalizedQuery,
-                                pageable
-                        )
-                        : productRepository.searchActive(
-                                normalizedQuery,
-                                pageable
-                        );
-            }
+        if (!normalizedQuery.isEmpty()) {
+            products = archived
+                    ? productRepository.searchArchived(
+                            normalizedQuery,
+                            pageable
+                    )
+                    : productRepository.searchActive(
+                            normalizedQuery,
+                            pageable
+                    );
         } else if (!normalizedCategory.isEmpty()
                 && !"All".equalsIgnoreCase(normalizedCategory)) {
             boolean uncategorized =
                     "Uncategorized".equalsIgnoreCase(normalizedCategory);
 
-            if (context != null) {
-                if (uncategorized) {
-                    products = archived
-                            ? productRepository
-                                    .findUncategorizedArchivedInBusiness(
-                                            context.businessId(),
-                                            pageable
-                                    )
-                            : productRepository
-                                    .findUncategorizedActiveInBusiness(
-                                            context.businessId(),
-                                            pageable
-                                    );
-                } else {
-                    products = archived
-                            ? productRepository
-                                    .findArchivedByCategoryInBusiness(
-                                            context.businessId(),
-                                            normalizedCategory,
-                                            pageable
-                                    )
-                            : productRepository
-                                    .findActiveByCategoryInBusiness(
-                                            context.businessId(),
-                                            normalizedCategory,
-                                            pageable
-                                    );
-                }
-            } else if (uncategorized) {
+            if (uncategorized) {
                 products = archived
                         ? productRepository.findUncategorizedArchived(pageable)
                         : productRepository.findUncategorizedActive(pageable);
@@ -327,36 +186,25 @@ public class ProductService {
                                         pageable
                                 );
             }
-        } else if (context != null) {
-            products = archived
-                    ? productRepository.findArchivedInBusiness(
-                            context.businessId(),
-                            pageable
-                    )
-                    : productRepository.findActiveInBusiness(
-                            context.businessId(),
-                            pageable
-                    );
         } else {
             products = archived
                     ? productRepository.findByArchivedTrue(pageable)
                     : productRepository.findByArchivedFalse(pageable);
         }
 
-        return mapPageToResponses(products, context);
+        return products.map(this::mapToResponse);
     }
 
-    @Transactional
     public ProductResponse getProductById(Long id) {
 
-        StoreContext context = resolveContext();
-        Product product = findProductInContext(id, context);
+        Product product = productRepository.findById(id)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Product not found with id: " + id
+                        )
+                );
 
-        return mapToResponse(
-                product,
-                stockForProduct(product, context),
-                context == null ? null : context.storeId()
-        );
+        return mapToResponse(product);
     }
 
     /*
@@ -364,27 +212,30 @@ public class ProductService {
      * products must not resolve here. Archived rows stay readable via
      * getProductById and the admin archived listing.
      */
-    @Transactional
     public ProductResponse getProductByBarcode(String barcode) {
 
-        StoreContext context = resolveContext();
-        Product product = findProductByBarcodeInContext(barcode, context);
+        Product product = productRepository
+                .findByBarcodeAndArchivedFalse(barcode)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Product not found with barcode: " + barcode
+                        )
+                );
 
-        return mapToResponse(
-                product,
-                stockForProduct(product, context),
-                context == null ? null : context.storeId()
-        );
+        return mapToResponse(product);
     }
 
-    @Transactional
     public ProductResponse updateProduct(
             Long id,
             UpdateProductRequest request
     ) {
 
-        StoreContext context = resolveContext();
-        Product product = findProductInContext(id, context);
+        Product product = productRepository.findById(id)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Product not found with id: " + id
+                        )
+                );
 
         product.setName(request.getName());
         product.setSellingPrice(request.getSellingPrice());
@@ -414,21 +265,16 @@ public class ProductService {
         product.setUpdatedAt(LocalDateTime.now());
 
         Product updatedProduct = productRepository.save(product);
-        int stock = stockForProduct(updatedProduct, context);
 
-        return mapToResponse(
-                updatedProduct,
-                stock,
-                context == null ? null : context.storeId()
-        );
+        return mapToResponse(updatedProduct);
     }
 
     /*
      * Safe delete (issue #41). A product referenced by sale_items cannot
      * be removed without breaking historical invoices, returns and
      * reports, so it is archived instead. Products with no sales history
-     * are permanently deleted, along with any stock-adjustment logs and
-     * store inventory rows that would otherwise fail foreign keys.
+     * are permanently deleted, along with any stock-adjustment logs that
+     * would otherwise fail the inventory_logs foreign key.
      *
      * The product row is locked so a concurrent checkout either commits
      * its sale item first (making this an archive) or sees the archived
@@ -437,17 +283,18 @@ public class ProductService {
     @Transactional
     public void deleteProduct(Long id) {
 
-        StoreContext context = resolveContext();
-        Product product = findLockedProductInContext(id, context);
+        Product product = productRepository.findByIdForUpdate(id)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Product not found with id: " + id
+                        )
+                );
 
         if (saleItemRepository.existsByProductId(id)) {
             archiveLockedProduct(product);
             return;
         }
 
-        if (storeInventoryRepository != null) {
-            storeInventoryRepository.deleteByProductId(id);
-        }
         inventoryLogRepository.deleteByProductId(id);
         productRepository.delete(product);
     }
@@ -455,23 +302,27 @@ public class ProductService {
     @Transactional
     public ProductResponse archiveProduct(Long id) {
 
-        StoreContext context = resolveContext();
-        Product product = findLockedProductInContext(id, context);
+        Product product = productRepository.findByIdForUpdate(id)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Product not found with id: " + id
+                        )
+                );
 
         archiveLockedProduct(product);
 
-        return mapToResponse(
-                product,
-                stockForProduct(product, context),
-                context == null ? null : context.storeId()
-        );
+        return mapToResponse(product);
     }
 
     @Transactional
     public ProductResponse restoreProduct(Long id) {
 
-        StoreContext context = resolveContext();
-        Product product = findLockedProductInContext(id, context);
+        Product product = productRepository.findByIdForUpdate(id)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Product not found with id: " + id
+                        )
+                );
 
         if (product.isArchived()) {
             product.setArchived(false);
@@ -480,11 +331,7 @@ public class ProductService {
             product = productRepository.save(product);
         }
 
-        return mapToResponse(
-                product,
-                stockForProduct(product, context),
-                context == null ? null : context.storeId()
-        );
+        return mapToResponse(product);
     }
 
     private void archiveLockedProduct(Product product) {
@@ -502,172 +349,7 @@ public class ProductService {
         productRepository.save(product);
     }
 
-    private StoreContext resolveContext() {
-        return storeContextService == null
-                ? null
-                : storeContextService.resolve();
-    }
-
-    private Product findProductInContext(Long id, StoreContext context) {
-
-        if (context != null) {
-            Optional<Product> scoped = productRepository
-                    .findByIdAndBusiness_Id(id, context.businessId());
-            if (scoped.isPresent()) {
-                return scoped.get();
-            }
-        }
-
-        return productRepository.findById(id)
-                .filter(product -> isInBusiness(product, context))
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Product not found with id: " + id
-                ));
-    }
-
-    private Product findProductByBarcodeInContext(
-            String barcode,
-            StoreContext context
-    ) {
-
-        if (context != null) {
-            Optional<Product> scoped = productRepository
-                    .findByBarcodeAndArchivedFalseAndBusiness_Id(
-                            barcode,
-                            context.businessId()
-                    );
-            if (scoped.isPresent()) {
-                return scoped.get();
-            }
-        }
-
-        return productRepository.findByBarcodeAndArchivedFalse(barcode)
-                .filter(product -> isInBusiness(product, context))
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Product not found with barcode: " + barcode
-                ));
-    }
-
-    private Product findLockedProductInContext(
-            Long id,
-            StoreContext context
-    ) {
-
-        return productRepository.findByIdForUpdate(id)
-                .filter(product -> isInBusiness(product, context))
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Product not found with id: " + id
-                ));
-    }
-
-    private boolean isInBusiness(Product product, StoreContext context) {
-
-        if (context == null) {
-            return true;
-        }
-
-        Business business = product.getBusiness();
-        if (business == null || business.getId() == null) {
-            // Lightweight unit-test fixtures do not always attach a
-            // business; real persisted products always carry one.
-            return true;
-        }
-
-        return context.businessId().equals(business.getId());
-    }
-
-    private int stockForProduct(Product product, StoreContext context) {
-
-        if (context != null
-                && storeInventoryRepository != null
-                && product.getId() != null) {
-            Optional<StoreInventory> inventory = storeInventoryRepository
-                    .findByStore_IdAndProduct_Id(
-                            context.storeId(),
-                            product.getId()
-                    );
-            if (inventory.isPresent()) {
-                return inventory.get().getStock();
-            }
-        }
-
-        if (product.getBusiness() == null && product.getStock() != null) {
-            return product.getStock();
-        }
-
-        return 0;
-    }
-
-    private Page<ProductResponse> mapPageToResponses(
-            Page<Product> products,
-            StoreContext context
-    ) {
-
-        Map<Long, Integer> stockByProductId = loadStockMap(
-                products.getContent(),
-                context
-        );
-
-        return products.map(product -> {
-            Integer storedStock = product.getId() == null
-                    ? null
-                    : stockByProductId.get(product.getId());
-            int stock = storedStock != null
-                    ? storedStock
-                    : (product.getBusiness() == null
-                            && product.getStock() != null
-                            ? product.getStock()
-                            : 0);
-
-            return mapToResponse(
-                    product,
-                    stock,
-                    context == null ? null : context.storeId()
-            );
-        });
-    }
-
-    private Map<Long, Integer> loadStockMap(
-            List<Product> products,
-            StoreContext context
-    ) {
-
-        if (context == null
-                || storeInventoryRepository == null
-                || products.isEmpty()) {
-            return Map.of();
-        }
-
-        List<Long> productIds = products.stream()
-                .map(Product::getId)
-                .filter(Objects::nonNull)
-                .toList();
-
-        if (productIds.isEmpty()) {
-            return Map.of();
-        }
-
-        return storeInventoryRepository
-                .findByStoreIdAndProductIds(context.storeId(), productIds)
-                .stream()
-                .filter(inventory ->
-                        inventory.getProduct() != null
-                                && inventory.getProduct().getId() != null
-                )
-                .collect(Collectors.toMap(
-                        inventory -> inventory.getProduct().getId(),
-                        inventory -> inventory.getStock() == null
-                                ? 0
-                                : inventory.getStock(),
-                        (first, second) -> second
-                ));
-    }
-
-    private ProductResponse mapToResponse(
-            Product product,
-            int stock,
-            Long storeId
-    ) {
+    private ProductResponse mapToResponse(Product product) {
 
         return new ProductResponse(
                 product.getId(),
@@ -675,7 +357,7 @@ public class ProductService {
                 product.getBarcode(),
                 product.getSellingPrice(),
                 product.getCostPrice(),
-                stock,
+                product.getStock(),
                 product.getMinStock(),
                 product.getCategory(),
                 product.getTaxRate(),
@@ -685,8 +367,7 @@ public class ProductService {
                 product.getCreatedAt(),
                 product.getUpdatedAt(),
                 product.isArchived(),
-                product.getArchivedAt(),
-                storeId
+                product.getArchivedAt()
         );
     }
 

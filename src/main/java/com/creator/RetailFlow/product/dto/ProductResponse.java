@@ -20,7 +20,6 @@ public class ProductResponse {
     private LocalDateTime updatedAt;
     private boolean archived;
     private LocalDateTime archivedAt;
-    private Long storeId;
 
     public ProductResponse(
             Long id,
@@ -40,46 +39,6 @@ public class ProductResponse {
             boolean archived,
             LocalDateTime archivedAt
     ) {
-        this(
-                id,
-                name,
-                barcode,
-                sellingPrice,
-                costPrice,
-                stock,
-                minStock,
-                category,
-                taxRate,
-                purchaseTaxRate,
-                itcEligible,
-                hsnCode,
-                createdAt,
-                updatedAt,
-                archived,
-                archivedAt,
-                null
-        );
-    }
-
-    public ProductResponse(
-            Long id,
-            String name,
-            String barcode,
-            BigDecimal sellingPrice,
-            BigDecimal costPrice,
-            Integer stock,
-            Integer minStock,
-            String category,
-            BigDecimal taxRate,
-            BigDecimal purchaseTaxRate,
-            boolean itcEligible,
-            String hsnCode,
-            LocalDateTime createdAt,
-            LocalDateTime updatedAt,
-            boolean archived,
-            LocalDateTime archivedAt,
-            Long storeId
-    ) {
         this.id = id;
         this.name = name;
         this.barcode = barcode;
@@ -96,7 +55,6 @@ public class ProductResponse {
         this.updatedAt = updatedAt;
         this.archived = archived;
         this.archivedAt = archivedAt;
-        this.storeId = storeId;
     }
 
     public Long getId() {
@@ -161,9 +119,5 @@ public class ProductResponse {
 
     public LocalDateTime getArchivedAt() {
         return archivedAt;
-    }
-
-    public Long getStoreId() {
-        return storeId;
     }
 }

@@ -127,6 +127,6 @@ Select-String -Path "target\surefire-reports\*.txt" -Pattern "Tests run:"
 | `Port 8080 was already in use` | Stop the other process or set `PORT=8081`. |
 | `401` on every request except login | Missing or expired `Authorization: Bearer ...` header. Log in again. |
 | Browser reports a CORS error | `FRONTEND_URL` must match the browser origin exactly, including scheme and port, without a trailing slash. |
-| `403` with an empty body on an unexpected path | Only `/api/auth/login` and `/error` are public. |
+| `403` with an empty body on an unexpected path | Only `/api/auth/login`, `/api/products/*/barcode-image`, and `/error` are public. |
 | Login fails after changing `ADMIN_PASSWORD` | The account already exists; the seeder does not update passwords. |
 | `password authentication failed` with Compose | `DB_USERNAME` / `DB_PASSWORD` changed after the volume was created. Recreate the volume (destroys data) or update the role in PostgreSQL. |

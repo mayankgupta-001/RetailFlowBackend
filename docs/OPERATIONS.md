@@ -89,7 +89,7 @@ Schedule dumps independently of application backups; the named volume is not a b
 - **Idempotency** — checkout keys live in `checkout_idempotency`; return keys live on `sale_returns`. They survive restarts and are enforced by unique constraints.
 - **CORS** — exact origins come from `FRONTEND_URL`; trailing slashes and blank entries are normalized. A wrong origin shows up as a browser CORS error, not a server error.
 - **Health checks** — there is no actuator endpoint. Use a TCP check on the port, or expect `401` from `GET /api/products` without a token as proof the app is serving. Add `spring-boot-starter-actuator` if a real health endpoint is needed.
-- **Public endpoints** - login and `/error`. Everything else, including barcode images, requires a bearer token.
+- **Public endpoints** — login, barcode images, and `/error`. Everything else requires a bearer token.
 
 ## Upgrades and rollback
 

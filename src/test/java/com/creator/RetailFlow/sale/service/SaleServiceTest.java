@@ -1,14 +1,8 @@
 package com.creator.RetailFlow.sale.service;
 
-import com.creator.RetailFlow.business.entity.Business;
-import com.creator.RetailFlow.business.entity.Store;
-import com.creator.RetailFlow.business.service.StoreContext;
-import com.creator.RetailFlow.business.service.StoreContextService;
 import com.creator.RetailFlow.discount.entity.Discount;
 import com.creator.RetailFlow.discount.service.DiscountService;
 import com.creator.RetailFlow.inventory.dto.StockAdjustmentRequest;
-import com.creator.RetailFlow.inventory.entity.StoreInventory;
-import com.creator.RetailFlow.inventory.repository.StoreInventoryRepository;
 import com.creator.RetailFlow.inventory.service.InventoryService;
 import com.creator.RetailFlow.product.entity.Product;
 import com.creator.RetailFlow.product.repository.ProductRepository;
@@ -82,12 +76,6 @@ class SaleServiceTest {
 
     @Mock
     private SalePaymentRepository salePaymentRepository;
-
-    @Mock
-    private StoreInventoryRepository storeInventoryRepository;
-
-    @Mock
-    private StoreContextService storeContextService;
 
     @InjectMocks
     private SaleService saleService;
@@ -1677,84 +1665,6 @@ class SaleServiceTest {
                 .hasMessageContaining("archived");
 
         verifyNoSaleOrInventoryChange();
-    }
-
-    @Test
-    void checkoutUsesSelectedStoreInventoryForStockCheck() {
-
-        Business business = org.mockito.Mockito.mock(Business.class);
-        lenient().when(business.getId()).thenReturn(5L);
-        Store store = org.mockito.Mockito.mock(Store.class);
-        lenient().when(store.getId()).thenReturn(7L);
-        StoreContext context = new StoreContext(business, store);
-
-        Product product = product("Coffee", "8900001", "100.00", 0);
-        product.setBusiness(business);
-
-        StoreInventory inventory = new StoreInventory();
-        inventory.setStock(3);
-
-        when(storeContextService.resolve()).thenReturn(context);
-        when(productRepository.findByIdForUpdate(1L))
-                .thenReturn(Optional.of(product));
-        when(storeInventoryRepository.findByStore_IdAndProduct_Id(7L, 1L))
-                .thenReturn(Optional.of(inventory));
-        when(saleRepository.save(any(Sale.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
-        Sale result = saleService.checkout(
-                request(
-                        1L,
-                        2,
-                        "0.00",
-                        DiscountType.FIXED,
-                        PaymentMethod.CASH
-                ),
-                "priya"
-        );
-
-        assertThat(result.getItems()).hasSize(1);
-        assertThat(result.getItems().get(0).getQuantity()).isEqualTo(2);
-        verify(inventoryService)
-                .adjustStock(any(StockAdjustmentRequest.class));
-    }
-
-    @Test
-    void checkoutRejectsProductFromAnotherBusiness() {
-
-        Business business = org.mockito.Mockito.mock(Business.class);
-        lenient().when(business.getId()).thenReturn(5L);
-        Business otherBusiness =
-                org.mockito.Mockito.mock(Business.class);
-        lenient().when(otherBusiness.getId()).thenReturn(6L);
-        Store store = org.mockito.Mockito.mock(Store.class);
-        lenient().when(store.getId()).thenReturn(7L);
-
-        Product product = product("Coffee", "8900001", "100.00", 10);
-        product.setBusiness(otherBusiness);
-
-        when(storeContextService.resolve())
-                .thenReturn(new StoreContext(business, store));
-        when(productRepository.findByIdForUpdate(1L))
-                .thenReturn(Optional.of(product));
-
-        assertThatThrownBy(() -> saleService.checkout(
-                request(
-                        1L,
-                        1,
-                        "0.00",
-                        DiscountType.FIXED,
-                        PaymentMethod.CASH
-                ),
-                "priya"
-        ))
-                .isInstanceOf(
-                        com.creator.RetailFlow.exception
-                                .ResourceNotFoundException.class
-                );
-
-        verify(inventoryService, never())
-                .adjustStock(any(StockAdjustmentRequest.class));
     }
 
     private Product taxedProduct(

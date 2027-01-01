@@ -1,15 +1,10 @@
 package com.creator.RetailFlow.sale.service;
 
-import com.creator.RetailFlow.business.entity.Business;
-import com.creator.RetailFlow.business.service.StoreContext;
-import com.creator.RetailFlow.business.service.StoreContextService;
 import com.creator.RetailFlow.discount.entity.Discount;
 import com.creator.RetailFlow.discount.service.DiscountService;
 import com.creator.RetailFlow.exception.ResourceNotFoundException;
 import com.creator.RetailFlow.inventory.dto.StockAdjustmentRequest;
 import com.creator.RetailFlow.inventory.entity.InventoryTransactionType;
-import com.creator.RetailFlow.inventory.entity.StoreInventory;
-import com.creator.RetailFlow.inventory.repository.StoreInventoryRepository;
 import com.creator.RetailFlow.inventory.service.InventoryService;
 import com.creator.RetailFlow.product.entity.Product;
 import com.creator.RetailFlow.product.repository.ProductRepository;
@@ -30,7 +25,6 @@ import com.creator.RetailFlow.sale.repository.SaleRepository;
 import com.creator.RetailFlow.sale.repository.SaleReturnRepository;
 import com.creator.RetailFlow.tax.GstCalculator;
 import jakarta.transaction.Transactional;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -69,43 +63,10 @@ public class SaleService {
     private final CheckoutIdempotencyRepository checkoutIdempotencyRepository;
     private final SaleReturnRepository saleReturnRepository;
     private final SalePaymentRepository salePaymentRepository;
-    private final StoreInventoryRepository storeInventoryRepository;
-    private final StoreContextService storeContextService;
 
     @Value("${discount.max-amount:5000.00}")
     private BigDecimal maxDiscountAmount = new BigDecimal("5000.00");
 
-    @Autowired
-    public SaleService(
-            SaleRepository saleRepository,
-            SaleItemRepository saleItemRepository,
-            ProductRepository productRepository,
-            InventoryService inventoryService,
-            DiscountService discountService,
-            InvoiceNumberGenerator invoiceNumberGenerator,
-            CheckoutIdempotencyRepository checkoutIdempotencyRepository,
-            SaleReturnRepository saleReturnRepository,
-            SalePaymentRepository salePaymentRepository,
-            StoreInventoryRepository storeInventoryRepository,
-            StoreContextService storeContextService
-    ) {
-        this.saleRepository = saleRepository;
-        this.saleItemRepository = saleItemRepository;
-        this.productRepository = productRepository;
-        this.inventoryService = inventoryService;
-        this.discountService = discountService;
-        this.invoiceNumberGenerator = invoiceNumberGenerator;
-        this.checkoutIdempotencyRepository = checkoutIdempotencyRepository;
-        this.saleReturnRepository = saleReturnRepository;
-        this.salePaymentRepository = salePaymentRepository;
-        this.storeInventoryRepository = storeInventoryRepository;
-        this.storeContextService = storeContextService;
-    }
-
-    /*
-     * Kept for lightweight unit tests and older wiring. Production injection
-     * always uses the full constructor above.
-     */
     public SaleService(
             SaleRepository saleRepository,
             SaleItemRepository saleItemRepository,
@@ -117,19 +78,15 @@ public class SaleService {
             SaleReturnRepository saleReturnRepository,
             SalePaymentRepository salePaymentRepository
     ) {
-        this(
-                saleRepository,
-                saleItemRepository,
-                productRepository,
-                inventoryService,
-                discountService,
-                invoiceNumberGenerator,
-                checkoutIdempotencyRepository,
-                saleReturnRepository,
-                salePaymentRepository,
-                null,
-                null
-        );
+        this.saleRepository = saleRepository;
+        this.saleItemRepository = saleItemRepository;
+        this.productRepository = productRepository;
+        this.inventoryService = inventoryService;
+        this.discountService = discountService;
+        this.invoiceNumberGenerator = invoiceNumberGenerator;
+        this.checkoutIdempotencyRepository = checkoutIdempotencyRepository;
+        this.saleReturnRepository = saleReturnRepository;
+        this.salePaymentRepository = salePaymentRepository;
     }
 
     @Transactional
@@ -190,8 +147,6 @@ public class SaleService {
                     "Use either a manual discount or a scheduled discount, not both"
             );
         }
-
-        StoreContext context = resolveContext();
 
         /*
          * A retry of a checkout that already committed must not run the
@@ -277,14 +232,8 @@ public class SaleService {
                 );
             }
 
-            requireProductInBusiness(product, context);
-
             int quantity = quantityByProductId.get(productId);
-            int availableStock = availableStock(
-                    product,
-                    productId,
-                    context
-            );
+            int availableStock = product.getStock();
 
             if (availableStock < quantity) {
                 throw new IllegalArgumentException(
@@ -974,60 +923,6 @@ public class SaleService {
         sale.getPayments().size();
 
         return saleRepository.save(sale);
-    }
-
-    private StoreContext resolveContext() {
-        return storeContextService == null
-                ? null
-                : storeContextService.resolve();
-    }
-
-    private void requireProductInBusiness(
-            Product product,
-            StoreContext context
-    ) {
-
-        if (context == null) {
-            return;
-        }
-
-        Business business = product.getBusiness();
-        if (business != null
-                && business.getId() != null
-                && !context.businessId().equals(business.getId())) {
-            throw new ResourceNotFoundException(
-                    "Product not found with id: " + product.getId()
-            );
-        }
-    }
-
-    private int availableStock(
-            Product product,
-            Long productId,
-            StoreContext context
-    ) {
-
-        if (context != null
-                && storeInventoryRepository != null
-                && productId != null) {
-            Optional<StoreInventory> inventory = storeInventoryRepository
-                    .findByStore_IdAndProduct_Id(
-                            context.storeId(),
-                            productId
-                    );
-
-            if (inventory.isPresent()) {
-                Integer stock = inventory.get().getStock();
-                return stock == null ? 0 : stock;
-            }
-
-            if (product.getBusiness() != null) {
-                return 0;
-            }
-        }
-
-        Integer fallbackStock = product.getStock();
-        return fallbackStock == null ? 0 : fallbackStock;
     }
 
     private record PaymentResolution(
