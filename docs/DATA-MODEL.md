@@ -27,6 +27,7 @@ discounts (standalone, referenced by checkout request)
 store_settings (single row in practice)
 checkout_idempotency 1 ─── 1 sales
 invoice_counter, credit_note_counter (singleton rows)
+demo_control (single row, opt-in demo write switch)
 ```
 
 `sales → sale_items`, `sales → sale_payments`, and `sale_returns → sale_return_items` cascade on delete. `sale_items`, `sale_payments`, and `sale_return_items` are append-only history: sale items and payments snapshot the issued sale and are never rewritten, while `sale_items` and `sale_return_items` reference products/sales without cascade so history cannot silently disappear. Products with sales history are archived rather than deleted; products with no sales history can be hard-deleted after their `inventory_logs` rows are removed.
@@ -192,7 +193,18 @@ One row per payment applied to a sale. A split-payment checkout records multiple
 | `financial_year` | `VARCHAR(7)`, e.g. `26-27`. |
 | `last_number` | Non-negative; incremented under a pessimistic row lock. |
 
-Both tables are seeded with the current financial year, so the first document after deployment only bumps the row. The series restarts automatically on April 1.
+Both tables are seeded with the current financial year, so the first document after deployment only bumps the row. The series restarts automatically on April 1. A manual demo reset deletes both rows; the next document recreates the current-year row.
+
+### `demo_control`
+
+| Column | Notes |
+|---|---|
+| `id` | Always `1`, enforced by `CHECK (id = 1)`. |
+| `writes_enabled` | Boolean, default true. When false, non-owner mutating API calls are rejected while demo mode is on. |
+| `updated_at` | Timestamp of the last switch change. |
+| `updated_by` | Username that last changed the switch, or `system`. |
+
+The opt-in demo feature uses this single row as the owner's pause/resume switch. It is intentionally outside business data: a manual reset and an application restart leave the switch untouched. Demo mode itself creates no business rows, and startup only ensures the demo account exists.
 
 ## Flyway history
 
@@ -220,6 +232,7 @@ Both tables are seeded with the current financial year, so the first document af
 | V20 | Drop orphaned `demo_control`; purchase-side GST rate and ITC eligibility on products and sale-item snapshots |
 | V21 | Product archiving columns (`archived`, `archived_at`) and index; existing products default to active |
 | V22 | `sale_payments` table and index; backfills historical payments from `sales` and makes `sales.payment_method` nullable |
+| V23 | Restore `demo_control` for the opt-in demo write switch (`V20` dropped the original table); seeds the single `id = 1` row |
 
 Migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is why tests use Hibernate-generated H2 schemas instead of running Flyway.
 
@@ -230,6 +243,6 @@ Migrations are PostgreSQL-specific (`pg_trgm`, `EXTRACT`, `to_char`), which is w
 - Positive checks on sale/return quantities and `sale_payments.amount`; `sale_payments.payment_method` is limited to `CASH`/`UPI`/`CARD`.
 - `discounts.end_at >= start_at`.
 - `role` limited to `ADMIN`/`CASHIER`.
-- Singleton counters: `id = 1`.
+- Singleton counters and `demo_control`: `id = 1`.
 
 Business rules that need more context — stock availability, over-return prevention, void guards, refund math — live in the service layer and are covered by tests.

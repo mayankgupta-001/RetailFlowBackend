@@ -36,6 +36,9 @@ The application loads `.env` from the working directory at startup (via `Dotenv`
 | `FRONTEND_URL` | `http://localhost:5173` | Exact browser origin allowed by CORS. Comma-separate several. No trailing slash. |
 | `CORS_ALLOWED_ORIGIN_PATTERNS` | empty | Optional wildcard origins, e.g. `https://retailflow-frontend-*.vercel.app`. |
 | `MAX_DISCOUNT_AMOUNT` | `5000.00` | Cap for a manual checkout discount, in rupees. |
+| `DEMO_MODE` | `false` | Opt-in demo workspace. When `true`, provisioning only the demo login, public status, and owner-only manual reset/write controls are enabled. No sample data is seeded and nothing resets automatically. |
+| `DEMO_USERNAME` | `demo` | Demo login username. Must differ from `ADMIN_USERNAME`. |
+| `DEMO_PASSWORD` | `demo1234` | Demo login password. Re-applied at startup and after a manual reset when demo mode is on. |
 
 > **Secrets:** `.env` is git-ignored. Never commit real credentials. In production, inject the same values through the platform's secret store.
 
@@ -77,6 +80,7 @@ On startup the service:
 2. Runs every pending Flyway migration from `src/main/resources/db/migration`.
 3. Validates the Hibernate mapping against the migrated schema (`ddl-auto=validate`).
 4. Seeds an `ADMIN` account from `ADMIN_USERNAME` / `ADMIN_PASSWORD` if that username is absent.
+5. When `DEMO_MODE=true`, ensures the demo account from `DEMO_USERNAME` / `DEMO_PASSWORD` exists as an `ADMIN`. Startup never seeds business data and never resets the workspace; the owner clears it manually through `POST /api/demo/reset`.
 
 The API is then available at `http://localhost:8080`. There is no actuator/health endpoint; hitting `/api/products` without a token should return `401`, which confirms the server is up.
 
@@ -127,6 +131,7 @@ Select-String -Path "target\surefire-reports\*.txt" -Pattern "Tests run:"
 | `Port 8080 was already in use` | Stop the other process or set `PORT=8081`. |
 | `401` on every request except login | Missing or expired `Authorization: Bearer ...` header. Log in again. |
 | Browser reports a CORS error | `FRONTEND_URL` must match the browser origin exactly, including scheme and port, without a trailing slash. |
-| `403` with an empty body on an unexpected path | Only `/api/auth/login`, `/api/products/*/barcode-image`, and `/error` are public. |
+| `403` with an empty body on an unexpected path | Only `/api/auth/login`, `/api/demo/status`, `/api/products/*/barcode-image`, and `/error` are public. |
+| `403` from a demo account while browsing works | The owner paused demo writes. The owner account can resume editing through `PATCH /api/demo/writes`. |
 | Login fails after changing `ADMIN_PASSWORD` | The account already exists; the seeder does not update passwords. |
 | `password authentication failed` with Compose | `DB_USERNAME` / `DB_PASSWORD` changed after the volume was created. Recreate the volume (destroys data) or update the role in PostgreSQL. |

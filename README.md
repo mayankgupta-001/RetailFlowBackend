@@ -13,6 +13,7 @@ Spring Boot REST API for a retail point-of-sale and inventory system: products a
 - **Reporting** — admin sales history, gross-profit inputs, and a returns report covering refunds by method, reason, product, cashier, and day.
 - **Accounts and security** — stateless JWT authentication with `ADMIN` and `CASHIER` roles, plus admin-only management endpoints.
 - **Store settings and barcodes** — editable shop identity/GSTIN, ZXing barcode generation, and barcode lookup.
+- **Opt-in demo workspace** — set `DEMO_MODE=true` to provision a shared demo login and give the owner account manual reset and write-pause controls. No sample business data is seeded, and nothing resets on startup or on a schedule.
 
 See [docs/FEATURES.md](docs/FEATURES.md) for the feature guide by workflow, roles, access, and API behavior.
 
@@ -48,7 +49,7 @@ docker compose up -d postgres
 .\mvnw.cmd spring-boot:run
 ```
 
-The API listens on `http://localhost:8080` by default. On first start Flyway creates the schema, and an `ADMIN` account is seeded from `ADMIN_USERNAME` / `ADMIN_PASSWORD` if that username does not already exist. Set strong values before the first production start.
+The API listens on `http://localhost:8080` by default. On first start Flyway creates the schema, and an `ADMIN` account is seeded from `ADMIN_USERNAME` / `ADMIN_PASSWORD` if that username does not already exist. Set strong values before the first production start. Demo mode is off by default; when `DEMO_MODE=true`, startup also ensures the demo login account from `DEMO_USERNAME` / `DEMO_PASSWORD` exists, without creating any business data.
 
 ## Documentation
 
@@ -79,6 +80,7 @@ src/main/java/com/creator/RetailFlow/
 ├── discount/    scheduled discounts
 ├── sale/        checkout, invoices, returns, reporting
 ├── settings/    store identity and GST details
+├── demo/        opt-in demo account, owner write switch, manual reset
 └── exception/   shared API error handling
 ```
 
