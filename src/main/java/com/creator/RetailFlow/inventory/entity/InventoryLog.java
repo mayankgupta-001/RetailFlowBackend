@@ -1,38 +1,21 @@
 package com.creator.RetailFlow.inventory.entity;
 
-import com.creator.RetailFlow.business.entity.Store;
 import com.creator.RetailFlow.product.entity.Product;
 import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
 
 @Entity
-@Table(
-        name = "inventory_logs",
-        indexes = {
-                @Index(
-                        name = "idx_inventory_logs_store_id",
-                        columnList = "store_id"
-                ),
-                @Index(
-                        name = "idx_inventory_logs_store_product",
-                        columnList = "store_id, product_id"
-                )
-        }
-)
+@Table(name = "inventory_logs")
 public class InventoryLog {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
-
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "store_id", nullable = false)
-    private Store store;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -63,10 +46,6 @@ public class InventoryLog {
         return product;
     }
 
-    public Store getStore() {
-        return store;
-    }
-
     public InventoryTransactionType getType() {
         return type;
     }
@@ -93,10 +72,6 @@ public class InventoryLog {
 
     public void setProduct(Product product) {
         this.product = product;
-    }
-
-    public void setStore(Store store) {
-        this.store = store;
     }
 
     public void setType(InventoryTransactionType type) {

@@ -1,7 +1,5 @@
 package com.creator.RetailFlow.sale.repository;
 
-import com.creator.RetailFlow.business.entity.Business;
-import com.creator.RetailFlow.business.repository.BusinessRepository;
 import com.creator.RetailFlow.product.entity.Product;
 import com.creator.RetailFlow.product.repository.ProductRepository;
 import com.creator.RetailFlow.sale.entity.PaymentMethod;
@@ -12,7 +10,6 @@ import com.creator.RetailFlow.sale.entity.SaleReturn;
 import com.creator.RetailFlow.sale.entity.SaleReturnItem;
 import com.creator.RetailFlow.sale.entity.SaleReturnStatus;
 import jakarta.persistence.EntityManager;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -53,18 +50,6 @@ class SaleReturnRepositoryTest {
 
     @Autowired
     private EntityManager entityManager;
-
-    @Autowired
-    private BusinessRepository businessRepository;
-
-    private Business business;
-
-    @BeforeEach
-    void setUpBusiness() {
-        Business entity = new Business();
-        entity.setName("Test Business");
-        business = businessRepository.saveAndFlush(entity);
-    }
 
     @Test
     void searchFiltersByStatusAndMatchesInvoiceOrRequester() {
@@ -302,7 +287,6 @@ class SaleReturnRepositoryTest {
     private Product product(String barcode) {
 
         Product product = new Product();
-        product.setBusiness(business);
         product.setName("Coffee");
         product.setBarcode(barcode);
         product.setSellingPrice(new BigDecimal("118.00"));

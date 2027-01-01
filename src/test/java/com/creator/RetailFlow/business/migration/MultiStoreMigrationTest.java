@@ -122,88 +122,6 @@ class MultiStoreMigrationTest {
     }
 
     @Test
-    void migratesLegacyStockAndInventoryLogsToDefaultStore() throws Exception {
-
-        String url = "jdbc:h2:mem:multi_store_migration_v24;"
-                + "MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
-
-        try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
-            createLegacySchema(connection);
-            seedLegacyData(connection);
-        }
-
-        migrateTo(url, "24");
-
-        try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
-            Statement statement = connection.createStatement();
-
-            long businessId = singleLong(statement,
-                    "SELECT id FROM businesses");
-            long storeId = singleLong(statement,
-                    "SELECT id FROM stores");
-
-            assertThat(singleLong(statement,
-                    "SELECT business_id FROM products WHERE id = 1"))
-                    .isEqualTo(businessId);
-
-            assertThat(singleLong(statement,
-                    "SELECT COUNT(*) FROM store_inventory")).isEqualTo(1L);
-            assertThat(singleLong(statement,
-                    "SELECT store_id FROM store_inventory "
-                            + "WHERE product_id = 1"))
-                    .isEqualTo(storeId);
-            assertThat(singleLong(statement,
-                    "SELECT stock FROM store_inventory "
-                            + "WHERE product_id = 1"))
-                    .isEqualTo(12L);
-
-            // The legacy column and its check constraint are gone.
-            assertThat(singleLong(statement,
-                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
-                            + "WHERE TABLE_NAME = 'PRODUCTS' "
-                            + "AND COLUMN_NAME = 'STOCK'"))
-                    .isZero();
-            assertThatThrownBy(() -> statement.executeQuery(
-                    "SELECT stock FROM products"))
-                    .isInstanceOf(SQLException.class);
-
-            assertThat(singleLong(statement,
-                    "SELECT store_id FROM inventory_logs WHERE id = 1"))
-                    .isEqualTo(storeId);
-
-            // One stock row per store+product, non-negative stock only,
-            // and products/logs must belong to a business/store.
-            assertThatThrownBy(() -> statement.executeUpdate(
-                    "INSERT INTO store_inventory (store_id, product_id, stock) "
-                            + "VALUES (1, 1, 5)"))
-                    .isInstanceOf(SQLException.class);
-            assertThatThrownBy(() -> statement.executeUpdate(
-                    "INSERT INTO store_inventory (store_id, product_id, stock) "
-                            + "SELECT id, 1, -1 FROM stores"))
-                    .isInstanceOf(SQLException.class);
-            assertThatThrownBy(() -> statement.executeUpdate(
-                    "INSERT INTO inventory_logs (product_id, type, quantity) "
-                            + "VALUES (1, 'STOCK_IN', 1)"))
-                    .isInstanceOf(SQLException.class);
-            assertThatThrownBy(() -> statement.executeUpdate(
-                    "INSERT INTO products (name, barcode) "
-                            + "VALUES ('No Business', 'BC-NOBUS')"))
-                    .isInstanceOf(SQLException.class);
-
-            // A second store starts with no stock row, so it naturally
-            // reads as zero without affecting the default store.
-            statement.executeUpdate(
-                    "INSERT INTO stores (business_id, name, code) "
-                            + "VALUES (1, 'Branch', 'BRANCH')"
-            );
-            assertThat(singleLong(statement,
-                    "SELECT COUNT(*) FROM store_inventory "
-                            + "WHERE product_id = 1"))
-                    .isEqualTo(1L);
-        }
-    }
-
-    @Test
     void createsFallbackDefaultRowsWhenLegacyTablesAreEmpty() throws Exception {
 
         String url = "jdbc:h2:mem:multi_store_migration_empty;"
@@ -235,17 +153,13 @@ class MultiStoreMigrationTest {
     }
 
     private void migrateToV23(String url) {
-        migrateTo(url, "23");
-    }
-
-    private void migrateTo(String url, String target) {
 
         Flyway flyway = Flyway.configure()
                 .dataSource(url, "sa", "")
                 .locations("classpath:db/migration")
                 .baselineOnMigrate(true)
                 .baselineVersion("22")
-                .target(target)
+                .target("23")
                 .load();
 
         flyway.migrate();

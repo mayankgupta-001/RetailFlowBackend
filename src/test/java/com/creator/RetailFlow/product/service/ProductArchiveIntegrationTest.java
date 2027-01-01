@@ -154,7 +154,9 @@ class ProductArchiveIntegrationTest {
 
         assertThat(saleReturn.getStatus())
                 .isEqualTo(SaleReturnStatus.APPROVED);
-        assertThat(productService.getProductById(productId).getStock())
+        assertThat(productRepository.findById(productId)
+                .orElseThrow()
+                .getStock())
                 .isEqualTo(9);
 
         assertThat(returnReportService.getReport(
