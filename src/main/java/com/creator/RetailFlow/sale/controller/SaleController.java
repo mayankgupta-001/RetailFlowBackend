@@ -183,11 +183,6 @@ public class SaleController {
         SaleResponse response = new SaleResponse();
         response.setId(sale.getId());
         response.setInvoiceNumber(sale.getInvoiceNumber());
-        if (sale.getStore() != null) {
-            response.setStoreId(sale.getStore().getId());
-            response.setStoreName(sale.getStore().getName());
-            response.setStoreCode(sale.getStore().getCode());
-        }
         response.setSubtotal(sale.getSubtotal());
         response.setDiscount(sale.getDiscount());
         response.setTotal(sale.getTotal());

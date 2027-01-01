@@ -1,8 +1,5 @@
 package com.creator.RetailFlow.sale.service;
 
-import com.creator.RetailFlow.business.entity.Store;
-import com.creator.RetailFlow.business.service.StoreContext;
-import com.creator.RetailFlow.business.service.StoreContextService;
 import com.creator.RetailFlow.exception.ResourceNotFoundException;
 import com.creator.RetailFlow.inventory.dto.StockAdjustmentRequest;
 import com.creator.RetailFlow.inventory.entity.InventoryTransactionType;
@@ -20,10 +17,8 @@ import com.creator.RetailFlow.sale.repository.SaleItemRepository;
 import com.creator.RetailFlow.sale.repository.SaleRepository;
 import com.creator.RetailFlow.sale.repository.SaleReturnRepository;
 import jakarta.transaction.Transactional;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -55,29 +50,7 @@ public class ReturnService {
     private final SaleReturnRepository saleReturnRepository;
     private final InventoryService inventoryService;
     private final CreditNoteNumberGenerator creditNoteNumberGenerator;
-    private final StoreContextService storeContextService;
 
-    @Autowired
-    public ReturnService(
-            SaleRepository saleRepository,
-            SaleItemRepository saleItemRepository,
-            SaleReturnRepository saleReturnRepository,
-            InventoryService inventoryService,
-            CreditNoteNumberGenerator creditNoteNumberGenerator,
-            StoreContextService storeContextService
-    ) {
-        this.saleRepository = saleRepository;
-        this.saleItemRepository = saleItemRepository;
-        this.saleReturnRepository = saleReturnRepository;
-        this.inventoryService = inventoryService;
-        this.creditNoteNumberGenerator = creditNoteNumberGenerator;
-        this.storeContextService = storeContextService;
-    }
-
-    /*
-     * Kept for lightweight unit tests and older wiring. Production injection
-     * always uses the full constructor above.
-     */
     public ReturnService(
             SaleRepository saleRepository,
             SaleItemRepository saleItemRepository,
@@ -85,14 +58,11 @@ public class ReturnService {
             InventoryService inventoryService,
             CreditNoteNumberGenerator creditNoteNumberGenerator
     ) {
-        this(
-                saleRepository,
-                saleItemRepository,
-                saleReturnRepository,
-                inventoryService,
-                creditNoteNumberGenerator,
-                null
-        );
+        this.saleRepository = saleRepository;
+        this.saleItemRepository = saleItemRepository;
+        this.saleReturnRepository = saleReturnRepository;
+        this.inventoryService = inventoryService;
+        this.creditNoteNumberGenerator = creditNoteNumberGenerator;
     }
 
     @Transactional
@@ -127,8 +97,6 @@ public class ReturnService {
 
         validateRequest(request);
 
-        StoreContext context = resolveContext();
-
         if (idempotencyKey != null) {
             Optional<SaleReturn> previous =
                     saleReturnRepository.findByIdempotencyKey(
@@ -140,15 +108,12 @@ public class ReturnService {
                         previous.get(),
                         request,
                         createdBy,
-                        approveImmediately,
-                        context
+                        approveImmediately
                 );
             }
         }
 
         Sale sale = lockSale(saleId);
-
-        requireAccessToSale(sale, context);
 
         if (sale.isVoided()) {
             throw new IllegalArgumentException(
@@ -187,7 +152,6 @@ public class ReturnService {
         SaleReturn saleReturn = new SaleReturn();
 
         saleReturn.setSale(sale);
-        saleReturn.setStore(originatingStore(sale, context));
         saleReturn.setStatus(SaleReturnStatus.PENDING);
         saleReturn.setReason(trimToNull(request.getReason()));
         saleReturn.setRefundMethod(
@@ -326,8 +290,6 @@ public class ReturnService {
                         "Return not found with id: " + returnId
                 ));
 
-        requireAccessToReturn(saleReturn, resolveContext());
-
         if (saleReturn.getStatus() != SaleReturnStatus.PENDING) {
             throw new IllegalArgumentException(
                     "Only pending returns can be approved"
@@ -360,8 +322,6 @@ public class ReturnService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Return not found with id: " + returnId
                 ));
-
-        requireAccessToReturn(saleReturn, resolveContext());
 
         if (saleReturn.getStatus() != SaleReturnStatus.PENDING) {
             throw new IllegalArgumentException(
@@ -426,19 +386,14 @@ public class ReturnService {
     @Transactional
     public List<SaleReturn> getReturnsForSale(Long saleId) {
 
-        Sale sale = saleRepository.findById(saleId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Sale not found with id: " + saleId
-                ));
+        if (!saleRepository.existsById(saleId)) {
+            throw new ResourceNotFoundException(
+                    "Sale not found with id: " + saleId
+            );
+        }
 
-        requireAccessToSale(sale, resolveContext());
-
-        List<SaleReturn> returns = saleReturnRepository
+        return saleReturnRepository
                 .findBySaleIdOrderByCreatedAtDesc(saleId);
-
-        returns.forEach(this::initializeForResponse);
-
-        return returns;
     }
 
     @Transactional
@@ -448,21 +403,11 @@ public class ReturnService {
             Pageable pageable
     ) {
 
-        StoreContext context = resolveContext();
-        String normalized = normalizeQuery(query);
-
-        Page<SaleReturn> page = context == null
-                ? saleReturnRepository.search(
-                        status,
-                        normalized,
-                        pageable
-                )
-                : saleReturnRepository.searchInStore(
-                        context.storeId(),
-                        status,
-                        normalized,
-                        pageable
-                );
+        Page<SaleReturn> page = saleReturnRepository.search(
+                status,
+                normalizeQuery(query),
+                pageable
+        );
 
         // The controller maps the page after this transaction closes.
         page.getContent().forEach(this::initializeForResponse);
@@ -494,16 +439,8 @@ public class ReturnService {
             );
         }
 
-        StoreContext context = resolveContext();
-
-        List<SaleReturn> returns = context == null
-                ? saleReturnRepository.findForExport(from, to, status)
-                : saleReturnRepository.findForExportInStore(
-                        context.storeId(),
-                        from,
-                        to,
-                        status
-                );
+        List<SaleReturn> returns =
+                saleReturnRepository.findForExport(from, to, status);
 
         returns.forEach(this::initializeForResponse);
 
@@ -521,14 +458,12 @@ public class ReturnService {
             String createdBy,
             boolean approveImmediately
     ) {
-        StoreContext context = resolveContext();
         return saleReturnRepository.findByIdempotencyKey(idempotencyKey)
                 .map(previous -> replay(
                         previous,
                         request,
                         createdBy,
-                        approveImmediately,
-                        context
+                        approveImmediately
                 ));
     }
 
@@ -536,11 +471,8 @@ public class ReturnService {
             SaleReturn previous,
             CreateReturnRequest request,
             String createdBy,
-            boolean approveImmediately,
-            StoreContext context
+            boolean approveImmediately
     ) {
-
-        requireAccessToReturn(previous, context);
 
         String expectedHash = requestHash(
                 request,
@@ -564,15 +496,10 @@ public class ReturnService {
     @Transactional
     public SaleReturn getById(Long id) {
 
-        SaleReturn saleReturn = saleReturnRepository.findWithItemsById(id)
+        return saleReturnRepository.findWithItemsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Return not found with id: " + id
                 ));
-
-        requireAccessToReturn(saleReturn, resolveContext());
-        initializeForResponse(saleReturn);
-
-        return saleReturn;
     }
 
     private void applyApproval(
@@ -1027,84 +954,12 @@ public class ReturnService {
         }
     }
 
-    private StoreContext resolveContext() {
-        return storeContextService == null
-                ? null
-                : storeContextService.resolve();
-    }
-
-    /*
-     * A return always belongs to the store that made its originating sale.
-     * Selected-store mismatches are refused before any stock or counters
-     * move, so a void/return requested from another store can never restock
-     * the wrong store's inventory.
-     */
-    private void requireAccessToSale(Sale sale, StoreContext context) {
-
-        if (context == null || sale == null || sale.getStore() == null) {
-            return;
-        }
-
-        Long originatingStoreId = sale.getStore().getId();
-
-        if (originatingStoreId != null
-                && !originatingStoreId.equals(context.storeId())) {
-            throw new AccessDeniedException(
-                    "Sale " + sale.getInvoiceNumber()
-                            + " belongs to a different store"
-            );
-        }
-    }
-
-    private void requireAccessToReturn(
-            SaleReturn saleReturn,
-            StoreContext context
-    ) {
-
-        if (context == null || saleReturn == null) {
-            return;
-        }
-
-        Store origin = saleReturn.getStore();
-        if (origin == null && saleReturn.getSale() != null) {
-            origin = saleReturn.getSale().getStore();
-        }
-        if (origin == null) {
-            return;
-        }
-
-        Long originatingStoreId = origin.getId();
-
-        if (originatingStoreId != null
-                && !originatingStoreId.equals(context.storeId())) {
-            throw new AccessDeniedException(
-                    "Return " + saleReturn.getReturnNumber()
-                            + " belongs to a different store"
-            );
-        }
-    }
-
-    private Store originatingStore(Sale sale, StoreContext context) {
-
-        if (sale != null && sale.getStore() != null) {
-            return sale.getStore();
-        }
-
-        return context == null ? null : context.store();
-    }
-
     private void initializeForResponse(SaleReturn saleReturn) {
 
         // The controller maps after this transaction closes, so touch the
         // associations it needs while the session is still open.
         if (saleReturn.getSale() != null) {
             saleReturn.getSale().getInvoiceNumber();
-        }
-
-        Store store = saleReturn.getStore();
-        if (store != null) {
-            store.getName();
-            store.getCode();
         }
 
         for (SaleReturnItem item : saleReturn.getItems()) {
