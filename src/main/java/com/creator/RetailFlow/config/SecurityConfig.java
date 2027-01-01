@@ -76,7 +76,6 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/login").permitAll()
-                        .requestMatchers("/api/products/*/barcode-image").permitAll()
                         // Without this, any unhandled server error is re-dispatched
                         // to /error, denied as anonymous, and shows up as a
                         // misleading 403 instead of the real status.

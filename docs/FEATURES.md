@@ -5,7 +5,7 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 ## Access model
 
 - `POST /api/auth/login` exchanges a username and password for a signed JWT, valid for 24 hours. Send it as `Authorization: Bearer <token>` on later requests. `GET /api/auth/me` returns the caller's account context and effective store memberships.
-- Public endpoints are login, product barcode images (`GET /api/products/{id}/barcode-image`, loaded by browser `<img>` tags), and `/error`. Every other request requires a valid token.
+- Public endpoints are login and `/error`. Every other request, including product barcode images, requires a valid token.
 - `ADMIN` and `CASHIER` remain legacy account roles in login/user responses. Authorization uses live store memberships (`BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, `STOCKER`) plus business ownership, loaded from the database on every request. Changes to memberships or store status take effect immediately without issuing a new token.
 - Store-scoped endpoints accept an optional `X-Store-Id` header, `storeId` query parameter, or `storeId` path variable. Supplied IDs must agree and must identify an active authorized store; cross-store, cross-business, inactive, conflicting, or malformed IDs are rejected with `403`. With no ID supplied, the lowest-ID active authorized store is used.
 - Route guards and hidden buttons in the frontend are not a security boundary; the backend enforces every store and role rule.
@@ -35,7 +35,7 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 - Product responses include `archived`, `archivedAt`, `storeId` (the selected store), and `stock` for that store. Products from another business return `404` for reads and mutations.
 - Prices are GST-inclusive. `sellingPrice` carries the selling-side `taxRate`; optional `costPrice` carries an independent purchase-side `purchaseTaxRate` and `itcEligible` flag. Both rates are 0-100 and default to 0; `hsnCode` is at most 8 characters.
 - On product update, omitting `taxRate`, `purchaseTaxRate`, or `itcEligible` keeps the stored value. `barcode` is generated when omitted on create.
-- `GET /api/products/{id}/barcode-image` returns a PNG barcode generated with ZXing and is public so it can be used directly in an `<img>` tag.
+- `GET /api/products/{id}/barcode-image` returns a PNG barcode generated with ZXing for a product in the caller's business. It requires authentication and any active store role; the frontend should fetch it with the bearer token and render it through a blob URL. Products from another business return `404`.
 
 ## Inventory
 

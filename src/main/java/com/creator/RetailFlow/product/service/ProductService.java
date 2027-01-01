@@ -131,13 +131,12 @@ public class ProductService {
         );
     }
 
+    @Transactional
     public byte[] getBarcodeImage(Long id) {
-        Product product = productRepository.findById(id)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Product not found with id: " + id
-                        )
-                );
+
+        StoreContext context = resolveContext();
+        Product product = findProductInContext(id, context);
+
         try {
             return BarcodeImageGenerator.generatePng(product.getBarcode());
         } catch (IOException e) {

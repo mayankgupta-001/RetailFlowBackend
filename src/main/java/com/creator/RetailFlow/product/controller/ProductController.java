@@ -113,10 +113,12 @@ public class ProductController {
         return productService.getProductById(id);
     }
 
-    // Deliberately NOT restricted by @PreAuthorize: the browser loads this
-    // through a plain <img> tag, which cannot send an Authorization header.
-    // SecurityConfig also permits this path. A barcode image only encodes
-    // the product's barcode number, which is printed on the product anyway.
+    /*
+     * Barcode images are store-scoped product reads. Clients must request
+     * them with a bearer token (for example fetch + blob URL) rather than a
+     * plain unauthenticated <img> src.
+     */
+    @PreAuthorize("@storeAuthorization.hasAnyRole('BUSINESS_OWNER', 'STORE_ADMIN', 'CASHIER', 'STOCKER')")
     @GetMapping("/{id}/barcode-image")
     public ResponseEntity<byte[]> getBarcodeImage(
             @PathVariable Long id

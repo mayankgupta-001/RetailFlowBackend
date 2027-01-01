@@ -79,7 +79,7 @@ class StoreInventoryIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(productBody(
                                 "Shared Coffee",
-                                "INV-SHARED-1",
+                                "8901234567890",
                                 10,
                                 5
                         )))
@@ -299,6 +299,23 @@ class StoreInventoryIntegrationTest {
         String otherToken = login("inv-other-owner");
 
         mockMvc.perform(get("/api/products/{id}", productId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(otherToken))
+                        .header(STORE_HEADER, otherStore.getId()))
+                .andExpect(status().isNotFound());
+
+        // Barcode images require authentication and stay business-scoped.
+        mockMvc.perform(get("/api/products/{id}/barcode-image", productId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(ownerToken))
+                        .header(STORE_HEADER, branch.getId()))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result
+                        .MockMvcResultMatchers.content()
+                        .contentType(MediaType.IMAGE_PNG));
+
+        mockMvc.perform(get("/api/products/{id}/barcode-image", productId))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/products/{id}/barcode-image", productId)
                         .header(HttpHeaders.AUTHORIZATION, bearer(otherToken))
                         .header(STORE_HEADER, otherStore.getId()))
                 .andExpect(status().isNotFound());

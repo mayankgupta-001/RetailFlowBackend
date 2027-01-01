@@ -209,7 +209,7 @@ Membership responses include `id`, `storeId`, `userId`, `username`, `role`, `cre
 | `GET` | `/api/products/archived?query=&category=&page=&size=` | Business owner, store admin, stocker | Paginated archived products, sorted by name. |
 | `GET` | `/api/products/{id}` | Any active store role | Get one product (archived products remain readable). |
 | `GET` | `/api/products/barcode/{barcode}` | Any active store role | Find an active product by barcode; archived products return `404`. |
-| `GET` | `/api/products/{id}/barcode-image` | Public | PNG barcode image (usable in `<img>` without a token). |
+| `GET` | `/api/products/{id}/barcode-image` | Any active store role | PNG barcode image for a product in the caller's business. Requires the bearer token (fetch as a blob for `<img>` use). |
 | `PUT` | `/api/products/{id}` | Business owner, store admin, stocker | Update a product. |
 | `POST` | `/api/products/{id}/archive` | Business owner, store admin, stocker | Archive a product (`200`, returns the updated product). Idempotent. |
 | `POST` | `/api/products/{id}/restore` | Business owner, store admin, stocker | Restore an archived product to the active catalogue (`200`, returns the updated product). Idempotent. |

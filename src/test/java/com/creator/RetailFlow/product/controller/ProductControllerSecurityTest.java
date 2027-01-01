@@ -117,4 +117,22 @@ class ProductControllerSecurityTest {
         mockMvc.perform(delete("/api/products/1"))
                 .andExpect(status().isNoContent());
     }
+
+    @Test
+    void anonymousCallerCannotFetchBarcodeImage() throws Exception {
+
+        mockMvc.perform(get("/api/products/1/barcode-image"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "priya", roles = "CASHIER")
+    void activeStoreRoleCanFetchBarcodeImage() throws Exception {
+
+        when(productService.getBarcodeImage(1L))
+                .thenReturn(new byte[]{1, 2, 3});
+
+        mockMvc.perform(get("/api/products/1/barcode-image"))
+                .andExpect(status().isOk());
+    }
 }
