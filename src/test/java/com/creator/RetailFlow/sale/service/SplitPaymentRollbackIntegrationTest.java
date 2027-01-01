@@ -123,9 +123,7 @@ class SplitPaymentRollbackIntegrationTest {
             assertThat(salePaymentRepository
                     .findBySaleIdOrderByIdAsc(saleId.get()))
                     .isEmpty();
-            assertThat(productRepository.findById(productId)
-                    .orElseThrow()
-                    .getStock())
+            assertThat(productService.getProductById(productId).getStock())
                     .isEqualTo(10);
         } finally {
             productService.deleteProduct(productId);

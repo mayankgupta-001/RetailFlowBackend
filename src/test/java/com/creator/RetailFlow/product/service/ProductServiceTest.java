@@ -1,6 +1,12 @@
 package com.creator.RetailFlow.product.service;
 
+import com.creator.RetailFlow.business.entity.Business;
+import com.creator.RetailFlow.business.entity.Store;
+import com.creator.RetailFlow.business.service.StoreContext;
+import com.creator.RetailFlow.business.service.StoreContextService;
+import com.creator.RetailFlow.inventory.entity.StoreInventory;
 import com.creator.RetailFlow.inventory.repository.InventoryLogRepository;
+import com.creator.RetailFlow.inventory.repository.StoreInventoryRepository;
 import com.creator.RetailFlow.product.dto.CreateProductRequest;
 import com.creator.RetailFlow.product.dto.ProductResponse;
 import com.creator.RetailFlow.product.dto.UpdateProductRequest;
@@ -9,17 +15,25 @@ import com.creator.RetailFlow.product.repository.ProductRepository;
 import com.creator.RetailFlow.sale.repository.SaleItemRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -35,6 +49,12 @@ class ProductServiceTest {
 
     @Mock
     private InventoryLogRepository inventoryLogRepository;
+
+    @Mock
+    private StoreInventoryRepository storeInventoryRepository;
+
+    @Mock
+    private StoreContextService storeContextService;
 
     @InjectMocks
     private ProductService productService;
@@ -207,6 +227,87 @@ class ProductServiceTest {
         assertThat(response.getPurchaseTaxRate())
                 .isEqualByComparingTo("5");
         assertThat(response.isItcEligible()).isFalse();
+    }
+
+    @Test
+    void createProductAddsStockOnlyToSelectedStore() {
+
+        Business business = mock(Business.class);
+        lenient().when(business.getId()).thenReturn(5L);
+        Store store = mock(Store.class);
+        lenient().when(store.getId()).thenReturn(7L);
+        StoreContext context = new StoreContext(business, store);
+
+        when(storeContextService.resolve()).thenReturn(context);
+        when(productRepository.save(any(Product.class)))
+                .thenAnswer(invocation -> {
+                    Product saved = invocation.getArgument(0);
+                    ReflectionTestUtils.setField(saved, "id", 42L);
+                    return saved;
+                });
+
+        CreateProductRequest request = new CreateProductRequest();
+        request.setName("Coffee");
+        request.setBarcode("8900101");
+        request.setSellingPrice(new BigDecimal("100.00"));
+        request.setStock(8);
+        request.setMinStock(2);
+
+        ProductResponse response = productService.createProduct(request);
+
+        assertThat(response.getStoreId()).isEqualTo(7L);
+        assertThat(response.getStock()).isEqualTo(8);
+
+        ArgumentCaptor<StoreInventory> captor =
+                ArgumentCaptor.forClass(StoreInventory.class);
+        verify(storeInventoryRepository).save(captor.capture());
+        assertThat(captor.getValue().getStore()).isSameAs(store);
+        assertThat(captor.getValue().getProduct().getBusiness())
+                .isSameAs(business);
+        assertThat(captor.getValue().getStock()).isEqualTo(8);
+    }
+
+    @Test
+    void lowStockListingUsesSelectedStoreStockInResponse() {
+
+        Business business = mock(Business.class);
+        lenient().when(business.getId()).thenReturn(5L);
+        Store store = mock(Store.class);
+        lenient().when(store.getId()).thenReturn(7L);
+        StoreContext context = new StoreContext(business, store);
+
+        Product product = product();
+        product.setBusiness(business);
+        ReflectionTestUtils.setField(product, "id", 1L);
+
+        when(storeContextService.resolve()).thenReturn(context);
+        when(productRepository.findLowStockInStore(
+                5L,
+                7L,
+                "",
+                "ALL",
+                "",
+                PageRequest.of(0, 20)
+        )).thenReturn(new PageImpl<>(List.of(product)));
+
+        StoreInventory inventory = new StoreInventory();
+        inventory.setProduct(product);
+        inventory.setStore(store);
+        inventory.setStock(0);
+        when(storeInventoryRepository.findByStoreIdAndProductIds(
+                7L,
+                List.of(1L)
+        )).thenReturn(List.of(inventory));
+
+        Page<ProductResponse> result = productService.getLowStockProducts(
+                "",
+                null,
+                PageRequest.of(0, 20)
+        );
+
+        assertThat(result.getContent()).hasSize(1);
+        assertThat(result.getContent().get(0).getStock()).isZero();
+        assertThat(result.getContent().get(0).getStoreId()).isEqualTo(7L);
     }
 
     private Product product() {

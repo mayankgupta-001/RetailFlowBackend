@@ -145,9 +145,7 @@ class SplitPaymentIntegrationTest {
             assertThat(payment.getCreatedAt()).isNotNull();
         });
 
-        assertThat(productRepository.findById(productId)
-                .orElseThrow()
-                .getStock())
+        assertThat(productService.getProductById(productId).getStock())
                 .isEqualTo(8);
 
         // Sale detail by ID and by invoice number both expose payments.
@@ -269,9 +267,7 @@ class SplitPaymentIntegrationTest {
         assertThat(salePaymentRepository
                 .findBySaleIdOrderByIdAsc(saleId))
                 .hasSize(3);
-        assertThat(productRepository.findById(productId)
-                .orElseThrow()
-                .getStock())
+        assertThat(productService.getProductById(productId).getStock())
                 .isEqualTo(8);
 
         CheckoutRequest altered = splitRequest(
@@ -292,9 +288,7 @@ class SplitPaymentIntegrationTest {
         assertThat(salePaymentRepository
                 .findBySaleIdOrderByIdAsc(saleId))
                 .hasSize(3);
-        assertThat(productRepository.findById(productId)
-                .orElseThrow()
-                .getStock())
+        assertThat(productService.getProductById(productId).getStock())
                 .isEqualTo(8);
     }
 
@@ -330,9 +324,7 @@ class SplitPaymentIntegrationTest {
 
         assertThat(saleRepository.count()).isEqualTo(salesBefore);
         assertThat(salePaymentRepository.count()).isEqualTo(paymentsBefore);
-        assertThat(productRepository.findById(productId)
-                .orElseThrow()
-                .getStock())
+        assertThat(productService.getProductById(productId).getStock())
                 .isEqualTo(10);
     }
 

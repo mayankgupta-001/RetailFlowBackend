@@ -1,16 +1,27 @@
 package com.creator.RetailFlow.product.entity;
 
+import com.creator.RetailFlow.business.entity.Business;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "products")
+@Table(
+        name = "products",
+        indexes = @Index(
+                name = "idx_products_business_id",
+                columnList = "business_id"
+        )
+)
 public class Product {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "business_id", nullable = false)
+    private Business business;
 
     @Column(nullable = false)
     private String name;
@@ -24,7 +35,10 @@ public class Product {
     @Column(name = "cost_price", precision = 12, scale = 2)
     private BigDecimal costPrice;
 
-    @Column(nullable = false)
+    // Stock is stored per store in store_inventory (issue #61). This
+    // transient field only preserves lightweight unit-test/mock fixtures and
+    // is never persisted; production reads always come from store_inventory.
+    @Transient
     private Integer stock;
 
     @Column(name = "min_stock", nullable = false)
@@ -71,6 +85,10 @@ public class Product {
 
     public Long getId() {
         return id;
+    }
+
+    public Business getBusiness() {
+        return business;
     }
 
     public String getName() {
@@ -131,6 +149,10 @@ public class Product {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public void setBusiness(Business business) {
+        this.business = business;
     }
 
     public void setName(String name) {
