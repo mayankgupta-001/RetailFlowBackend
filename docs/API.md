@@ -102,6 +102,26 @@ The response is a `UserResponse` (`id`, `username`, `role`) and never includes t
 
 Responses include `id`, `name`, `code`, `address`, `phone`, `active`, `createdAt`, and `updatedAt`. Store management is restricted to the owner of the business that owns the store: signed-in users without an owned business receive `403`, and stores belonging to another business return `404` so their existence is not disclosed. Deactivating a store only sets `active=false`; the store and its history are preserved and it can be reactivated. If an account owns more than one business, this API currently scopes to the first business by ID until business context selection is introduced by later multi-store work.
 
+### Store memberships
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `GET` | `/api/stores/{storeId}/memberships` | Business owner or store admin | List memberships for one store, sorted by username. |
+| `POST` | `/api/stores/{storeId}/memberships` | Business owner or store admin | Assign a user to the store with a role (`201`). |
+| `PUT` | `/api/stores/{storeId}/memberships/{membershipId}` | Business owner or store admin | Change an existing membership's role. |
+| `DELETE` | `/api/stores/{storeId}/memberships/{membershipId}` | Business owner or store admin | Remove a membership (`204`). |
+
+```json
+{
+  "username": "priya",
+  "role": "STORE_ADMIN"
+}
+```
+
+`username` and `role` are required. Roles are `BUSINESS_OWNER`, `STORE_ADMIN`, `CASHIER`, and `STOCKER`, and one user can hold different roles at different stores. Creating a store through `POST /api/stores` automatically creates a `BUSINESS_OWNER` membership for its owner. A business owner may manage `STORE_ADMIN`, `CASHIER`, and `STOCKER` memberships on their stores. A store admin may manage only `CASHIER` and `STOCKER` memberships on the store they administer. The `BUSINESS_OWNER` role is tied to business ownership: grant, change, and removal attempts return `403`, and store admins cannot grant `STORE_ADMIN` or modify/remove admin or owner rows. Removing a membership only deletes the assignment; the user account and its legacy account-level role remain unchanged.
+
+Membership responses include `id`, `storeId`, `userId`, `username`, `role`, `createdAt`, and `updatedAt`. Duplicate assignments return `409`, an unknown user or store returns `404`, and anonymous or non-member callers are rejected (`403` for cashiers/stockers of the store, `404` for stores outside the caller's scope).
+
 ## Products
 
 | Method | Endpoint | Access | Description |

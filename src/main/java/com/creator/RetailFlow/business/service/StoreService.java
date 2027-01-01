@@ -6,7 +6,10 @@ import com.creator.RetailFlow.business.dto.CreateStoreRequest;
 import com.creator.RetailFlow.business.dto.UpdateStoreRequest;
 import com.creator.RetailFlow.business.entity.Business;
 import com.creator.RetailFlow.business.entity.Store;
+import com.creator.RetailFlow.business.entity.StoreMembership;
+import com.creator.RetailFlow.business.entity.StoreRole;
 import com.creator.RetailFlow.business.repository.BusinessRepository;
+import com.creator.RetailFlow.business.repository.StoreMembershipRepository;
 import com.creator.RetailFlow.business.repository.StoreRepository;
 import com.creator.RetailFlow.exception.DuplicateStoreCodeException;
 import com.creator.RetailFlow.exception.ResourceNotFoundException;
@@ -40,15 +43,18 @@ public class StoreService {
 
     private final BusinessRepository businessRepository;
     private final StoreRepository storeRepository;
+    private final StoreMembershipRepository storeMembershipRepository;
     private final UserRepository userRepository;
 
     public StoreService(
             BusinessRepository businessRepository,
             StoreRepository storeRepository,
+            StoreMembershipRepository storeMembershipRepository,
             UserRepository userRepository
     ) {
         this.businessRepository = businessRepository;
         this.storeRepository = storeRepository;
+        this.storeMembershipRepository = storeMembershipRepository;
         this.userRepository = userRepository;
     }
 
@@ -71,7 +77,9 @@ public class StoreService {
         store.setPhone(phone);
         store.setActive(true);
 
-        return saveStore(store);
+        Store saved = saveStore(store);
+        assignOwnerMembership(saved, business);
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -176,6 +184,15 @@ public class StoreService {
                     "Store code already exists in this business: " + code
             );
         }
+    }
+
+    private void assignOwnerMembership(Store store, Business business) {
+
+        StoreMembership membership = new StoreMembership();
+        membership.setUser(business.getOwner());
+        membership.setStore(store);
+        membership.setRole(StoreRole.BUSINESS_OWNER);
+        storeMembershipRepository.save(membership);
     }
 
     private Store saveStore(Store store) {
