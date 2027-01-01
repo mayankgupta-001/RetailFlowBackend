@@ -336,6 +336,49 @@ Notes:
 
 `stateCode` must be two digits or empty. An empty GSTIN makes invoices render as "Invoice" instead of "Tax Invoice"; the response exposes `gstRegistered` so clients do not re-implement the rule.
 
+## Demo workspace
+
+Demo mode is opt-in (`DEMO_MODE=true`) and manual-only: no sample data is seeded and nothing resets on startup or on a schedule.
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `GET` | `/api/demo/status` | Public | Report whether demo mode is on, the demo credentials, write switch state, and whether the caller is the owner. |
+| `PATCH` | `/api/demo/writes` | Owner | Pause or resume non-owner writes. Body: `{ "enabled": false }`. |
+| `POST` | `/api/demo/reset` | Owner | Manually clear business data and visitor accounts; nothing is recreated except the demo account. |
+
+`GET /api/demo/status` response when demo mode is on:
+
+```json
+{
+  "enabled": true,
+  "username": "demo",
+  "password": "demo1234",
+  "writesEnabled": true,
+  "canManage": false
+}
+```
+
+- When demo mode is off, `enabled` and `canManage` are `false`, `username` and `password` are `null`, and `writesEnabled` is always `true`.
+- The username and password are intentionally public so the login page can advertise the demo account. There is no reset interval field because there is no scheduled reset.
+- `canManage` is true only for the owner account named by `ADMIN_USERNAME`, computed from the bearer token. The demo account is an `ADMIN` but is not the owner.
+- `PATCH /api/demo/writes` requires the owner; non-owner accounts receive `403`, and demo-disabled deployments return `404`. When `enabled` is false, every non-safe request from a non-owner account is rejected with `403` and the error JSON message, while reads and owner requests continue to work.
+- `POST /api/demo/reset` requires the owner and returns counts of the removed rows:
+
+```json
+{
+  "message": "Demo workspace cleared",
+  "products": 0,
+  "sales": 0,
+  "returns": 0,
+  "discounts": 0,
+  "users": 0,
+  "durationMs": 12,
+  "resetAt": "2026-12-26T12:00:00"
+}
+```
+
+The reset deletes checkout idempotency, sale return items, returns, sale payments, sale items, sales, inventory logs, discounts, products, invoice and credit-note counters, store settings, and every user except the owner and demo accounts. The `demo_control` write switch survives, and the demo account is ensured afterwards. The workspace is left empty.
+
 ## Enumerations
 
 | Enum | Values |

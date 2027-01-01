@@ -5,7 +5,7 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 ## Access model
 
 - `POST /api/auth/login` exchanges a username and password for a signed JWT, valid for 24 hours. Send it as `Authorization: Bearer <token>` on later requests.
-- Public endpoints are login, product barcode images (`GET /api/products/{id}/barcode-image`, loaded by browser `<img>` tags), and `/error`. Every other request requires a valid token.
+- Public endpoints are login, demo status (`GET /api/demo/status`, used by the login page), product barcode images (`GET /api/products/{id}/barcode-image`, loaded by browser `<img>` tags), and `/error`. Every other request requires a valid token.
 - Roles are `ADMIN` and `CASHIER`. Route guards and hidden buttons in the frontend are not a security boundary; the backend enforces every role rule.
 - On first start, an `ADMIN` account is seeded from `ADMIN_USERNAME` / `ADMIN_PASSWORD` if that username does not already exist. Later accounts are created with `POST /api/auth/register` (admin only). `GET /api/users` lists accounts without password hashes, and `PUT /api/users/{id}` updates an account's username, role, and optionally its password (blank/omitted keeps the existing hash; non-blank passwords must be at least 6 characters). The last remaining `ADMIN` cannot be demoted, and password hashes are never returned.
 
@@ -21,6 +21,7 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 | List, create, and update user accounts | No | Yes |
 | Update store settings | No | Yes |
 | View sales report, void sales, manage the returns queue, view/export return reports | No | Yes |
+| Manage the opt-in demo workspace (pause writes, manual reset) | No | Owner account only |
 
 ## Products and barcodes
 
@@ -87,6 +88,17 @@ Feature guide for RetailFlow Backend. For endpoint payloads and status codes see
 - Fields: `shopName` (required), optional `address` and `phone`, `stateCode`, and `gstin`.
 - `stateCode` must be two digits or empty. When both are supplied, the state code must match the first two characters of the GSTIN. A GSTIN must match the standard 15-character format and is normalized to uppercase.
 - An empty GSTIN means the store is unregistered: the response exposes `gstRegistered` as `false`, and documents are labelled "Invoice" instead of "Tax Invoice".
+
+## Public demo workspace (opt-in)
+
+- Demo mode is off by default. Setting `DEMO_MODE=true` enables demo endpoints and provisions the demo login account from `DEMO_USERNAME` / `DEMO_PASSWORD`. The demo login must differ from `ADMIN_USERNAME`; it is created as an `ADMIN` so visitors can explore every workflow.
+- Startup provisions only the owner account and the demo account. It does not seed products, sales, returns, discounts, store settings, or any other business data. There is no built-in demo content: the workspace starts empty.
+- Nothing resets automatically. There is no reset at startup, no scheduled reset, and no reset when the workspace is empty. `DemoDataService.reset()` runs only when the owner calls `POST /api/demo/reset`.
+- `GET /api/demo/status` is public so the login page can show the demo credentials. It returns `enabled`, `username`, `password`, `writesEnabled`, and `canManage`; credentials are `null` when demo mode is off, and there is no reset interval field.
+- The owner is the account named by `ADMIN_USERNAME`, not merely any `ADMIN`. Only the owner can pause or resume visitor writes (`PATCH /api/demo/writes` with `{ "enabled": true|false }`) and trigger a manual reset (`POST /api/demo/reset`). Other accounts, including the demo `ADMIN`, receive `403`; management calls when demo mode is off receive `404`.
+- While writes are paused, `DemoWriteInterceptor` rejects every non-safe API request (`POST`, `PUT`, `PATCH`, `DELETE`) from non-owner accounts with `403`, regardless of role. Reads remain available, and the owner can always write so editing can be resumed.
+- A manual reset permanently deletes checkout idempotency rows, sale return items, returns, sale payments, sale items, sales, inventory logs, discounts, products, invoice and credit-note counters, store settings, and every user except the owner and demo accounts. It returns counts for products, sales, returns, discounts, and removed users. The `demo_control` write switch is stored outside business data and survives the reset, as do the owner and demo accounts; the demo account is re-ensured afterwards. No sample data is created, so the workspace remains empty.
+- The write switch is persisted in `demo_control` by `V23__restore_demo_control.sql` and is read from the database on every non-owner mutation.
 
 ## Consistency guarantees
 
