@@ -55,14 +55,6 @@ public class GlobalExceptionHandler {
                 .body(Map.of("error", exception.getMessage()));
     }
 
-    @ExceptionHandler(DuplicateStoreMembershipException.class)
-    public ResponseEntity<Map<String, String>> handleDuplicateStoreMembership(
-            DuplicateStoreMembershipException exception
-    ) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(Map.of("error", exception.getMessage()));
-    }
-
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleBadRequest(
             IllegalArgumentException exception

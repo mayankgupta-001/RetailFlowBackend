@@ -13,18 +13,12 @@ public interface StoreMembershipRepository
     @EntityGraph(attributePaths = {"store", "store.business"})
     List<StoreMembership> findByUser_IdOrderByStore_NameAsc(Long userId);
 
-    @EntityGraph(attributePaths = {"user", "store"})
+    @EntityGraph(attributePaths = {"user"})
     List<StoreMembership> findByStore_IdOrderByUser_UsernameAsc(Long storeId);
 
     @EntityGraph(attributePaths = {"user", "store"})
     Optional<StoreMembership> findByUser_IdAndStore_Id(
             Long userId,
-            Long storeId
-    );
-
-    @EntityGraph(attributePaths = {"user", "store"})
-    Optional<StoreMembership> findByIdAndStore_Id(
-            Long id,
             Long storeId
     );
 

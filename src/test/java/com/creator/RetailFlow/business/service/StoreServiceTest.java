@@ -6,7 +6,6 @@ import com.creator.RetailFlow.business.dto.CreateStoreRequest;
 import com.creator.RetailFlow.business.entity.Business;
 import com.creator.RetailFlow.business.entity.Store;
 import com.creator.RetailFlow.business.repository.BusinessRepository;
-import com.creator.RetailFlow.business.repository.StoreMembershipRepository;
 import com.creator.RetailFlow.business.repository.StoreRepository;
 import com.creator.RetailFlow.exception.DuplicateStoreCodeException;
 import org.hibernate.exception.ConstraintViolationException;
@@ -41,9 +40,6 @@ class StoreServiceTest {
 
     @Mock
     private StoreRepository storeRepository;
-
-    @Mock
-    private StoreMembershipRepository storeMembershipRepository;
 
     @Mock
     private UserRepository userRepository;
